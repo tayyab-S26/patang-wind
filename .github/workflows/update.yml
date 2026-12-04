@@ -2,7 +2,7 @@ name: refresh forecast
 
 on:
   schedule:
-    - cron: "0 */4 * * *"   # every 4 hours (UTC)
+    - cron: "17 */2 * * *"   # every 2 hours at :17 past (UTC), off the busy top of the hour
   workflow_dispatch:          # a manual "Run workflow" button
 
 permissions:
@@ -33,5 +33,17 @@ jobs:
             echo "no change"
           else
             git commit -m "auto: refresh forecast $(date -u +%Y-%m-%dT%H:%MZ)"
-            git push
+            for i in 1 2 3 4 5; do
+              git push && break
+              echo "push failed, retrying ($i)"
+              sleep 15
+              git pull --rebase
+            done
           fi
+      - name: Build the club site
+        run: python make_site.py
+      - name: Send the club site to Cloudflare (birmingham-kite-club.pages.dev)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: 48b932edc9c8b873d8e79ff148e2eae1
+        run: npx --yes wrangler@3 pages deploy site --project-name=birmingham-kite-club --branch=main --commit-dirty=true
