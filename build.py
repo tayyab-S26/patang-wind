@@ -24,6 +24,14 @@ ALLMODELS = DECIDE + WATCH
 MODEL_LABEL = {"gfs_seamless": "XC (GFS)", "ukmo_seamless": "Met Office",
                "ecmwf_ifs025": "ECMWF", "icon_seamless": "ICON", "gem_global": "GEM"}
 SITES = CFG["sites"]
+# What club members felt after each game (club_learn.py): per beach, how many mph the felt wind
+# ran above (+) or below (-) the forecast. Only beaches with enough reports that it really
+# improves the call are listed, so an empty file changes nothing.
+try:
+    BRAIN = {b: v["offset_mph"] for b, v in json.load(open(os.path.join(ROOT, "docs", "club", "brain.json")))
+             .get("beaches", {}).items() if v.get("active")}
+except Exception:
+    BRAIN = {}
 UA = {"User-Agent": "patang-wind-planner/1.0 (hobby; github pages)"}
 COMP = ["N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE",
         "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"]
@@ -238,9 +246,11 @@ def wet_read(rainper, date):
             "span": [min(s[0] for s in span), max(s[1] for s in span)] if span else None}
 
 
-def good(m, g, dd, face):
+def good(m, g, dd, face, site=None):
     if m is None or g is None:
         return False
+    adj = BRAIN.get(site, 0)
+    m, g = m + adj, g + adj
     if not (TH["mean_min"] <= m <= TH["mean_max"]):
         return False
     if not (TH["gust_min"] <= g <= TH["gust_max"]):
@@ -248,13 +258,13 @@ def good(m, g, dd, face):
     return offshore(dd, face)
 
 
-def day_read(byday, date, face):
+def day_read(byday, date, face, site=None):
     """One model's deterministic read for a day: how many offshore + in-band
     hours it gives inside the flying window, whether that clears full_day_hours,
     the good-hours span, and a representative peak (median wind/gust/dir)."""
     good_hours, rows = [], []
     for hr, m, g, dd in sorted(byday.get(date, [])):
-        if good(m, g, dd, face):
+        if good(m, g, dd, face, site):
             good_hours.append(hr)
             rows.append((m, g, dd))
     n = len(good_hours)
@@ -282,8 +292,8 @@ def verdict_of(reads):
     return "no"
 
 
-def day_record(per, dt, face, today, rainper=None):
-    reads = {m: day_read(per.get(m, {}), dt, face) for m in ALLMODELS if m in per}
+def day_record(per, dt, face, today, rainper=None, site=None):
+    reads = {m: day_read(per.get(m, {}), dt, face, site) for m in ALLMODELS if m in per}
     v = verdict_of(reads)
     wet = wet_read(rainper or {}, dt)
     # Rain only ever takes a day DOWN, and only from GO — an amber day is already
@@ -321,7 +331,7 @@ def build():
         per = truesrc.overlay(pull(s["lat"], s["lon"]), s["name"])
         rainper = rain_pull(s["lat"], s["lon"])
         dates = sorted({d for m in DECIDE if m in per for d in per[m]})
-        days = [day_record(per, dt, face, today, rainper) for dt in dates]
+        days = [day_record(per, dt, face, today, rainper, s["name"]) for dt in dates]
         out["sites"].append({"name": s["name"],
                              "face": round(face) if face is not None else None,
                              "face_c": comp(face) if face is not None else "?",

@@ -1,0 +1,273 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Agentic Kite Club</title>
+<meta name="robots" content="noindex">
+<style>
+:root{--ink:#14213d;--soft:#5b6b86;--line:#dbe3ef;--sky:#eef3fa;--blue:#1f6fd1;--rani:#e0245e;--saffron:#f5a300;--parrot:#12a150;--paper:#fff}
+*{box-sizing:border-box}
+body{margin:0;font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--ink);background:var(--sky);padding-bottom:env(safe-area-inset-bottom)}
+header{background:var(--paper);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5;padding-top:env(safe-area-inset-top)}
+.bar{max-width:720px;margin:0 auto;display:flex;align-items:center;gap:6px;padding:10px 14px}
+.brand{font-weight:800;margin-right:auto;display:flex;align-items:center;gap:8px}
+.brand img{width:26px;height:26px;border-radius:6px}
+nav a{color:var(--soft);text-decoration:none;font-weight:600;padding:7px 10px;border-radius:999px;font-size:15px}
+nav a.on{background:var(--ink);color:#fff}
+main{max-width:720px;margin:0 auto;padding:14px}
+.card{background:var(--paper);border:1px solid var(--line);border-radius:14px;padding:16px;margin:0 0 14px}
+h1{font-size:22px;margin:4px 0 6px}
+h2{font-size:17px;margin:0 0 10px}
+p{margin:0 0 10px}
+.muted{color:var(--soft);font-size:14px}
+label{display:block;font-weight:600;font-size:14px;margin:10px 0 4px}
+input,select,textarea{width:100%;font:inherit;padding:11px 12px;border:1px solid var(--line);border-radius:10px;background:#fff;color:var(--ink)}
+textarea{min-height:64px}
+button{font:inherit;font-weight:700;border:0;border-radius:10px;padding:11px 16px;cursor:pointer;background:var(--blue);color:#fff;touch-action:manipulation}
+button.ghost{background:#fff;color:var(--ink);border:1px solid var(--line)}
+button.small{padding:7px 11px;font-size:14px}
+button:disabled{opacity:.5;cursor:default}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.game{border-top:1px solid var(--line);padding:12px 0}
+.game:first-of-type{border-top:0;padding-top:0}
+.gt{font-weight:700}
+.pill{display:inline-block;font-size:12px;font-weight:700;border-radius:999px;padding:2px 8px;background:var(--sky);color:var(--soft);margin-left:4px;vertical-align:1px}
+.pill.today{background:#fff3d6;color:#8a5a00}
+.seg{display:flex;gap:6px;flex-wrap:wrap}
+.seg button{background:#fff;color:var(--ink);border:1px solid var(--line);padding:8px 10px;font-size:14px;font-weight:600}
+.seg button.on{border-color:var(--ink);background:var(--ink);color:#fff}
+.seg button.on.good{background:var(--parrot);border-color:var(--parrot)}
+.seg button.on.light{background:#7aa6e8;border-color:#7aa6e8}
+.seg button.on.strong{background:var(--rani);border-color:var(--rani)}
+.seg button.on.onshore{background:var(--saffron);border-color:var(--saffron);color:#222}
+.seg button.on.gusty{background:#9b59b6;border-color:#9b59b6}
+.stat{display:flex;gap:10px;flex-wrap:wrap;margin:4px 0 10px}.stat div{flex:1;min-width:64px;font-size:13px;background:var(--sky);border-radius:10px;padding:10px;text-align:center}.stat b{display:block;font-size:22px}
+.slot{display:grid;grid-template-columns:62px 1fr;gap:8px;align-items:center;margin:8px 0}
+.slot b{font-size:14px}
+.ok{color:var(--parrot);font-weight:700}
+.warn{background:#fff3d6;border:1px solid #f3d48a;border-radius:10px;padding:10px 12px;font-size:14px;margin:8px 0}
+.err{color:var(--rani);font-weight:600;min-height:1.2em;margin-top:8px}
+table{width:100%;border-collapse:collapse;font-size:14px}
+td,th{padding:7px 4px;border-top:1px solid var(--line);text-align:left;vertical-align:top}
+th{color:var(--soft);font-weight:600;border-top:0}
+.brain td:last-child{color:var(--soft)}
+.hide{display:none}
+@media (max-width:420px){.brand{font-size:15px;line-height:1.15}nav a{padding:6px 8px;font-size:14px}.bar{gap:2px}}
+a{color:var(--blue)}
+</style>
+</head>
+<body>
+<header><div class="bar">
+  <div class="brand"><img src="/icon-192.png" alt="">Agentic Kite Club</div>
+  <nav><a href="/">Forecast</a><a href="/beaches">Beaches</a><a class="on" href="/club">Club</a></nav>
+</div></header>
+<main id="app"><div class="card"><p class="muted">Loading…</p></div></main>
+
+<script>
+const $ = (s, el = document) => el.querySelector(s);
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const AREAS = ["Birmingham", "Dudley", "Derby", "Northampton", "Luton", "East London", "South-west London", "Somewhere else"];
+const WORDS = { none: "No wind", light: "Too light", good: "Good", strong: "Too strong", gusty: "Too gusty", onshore: "Onshore / cross" };
+const RAIN = { dry: "Dry", light: "Some rain, still flew", stopped: "Rain stopped us" };
+let ME = null, ADMIN = null, BRAIN = null, DRAFT = {};
+
+async function api(path, data) {
+  const r = await fetch("/api/" + path, data === undefined ? { credentials: "same-origin" } : {
+    method: "POST", credentials: "same-origin", headers: { "content-type": "application/json" }, body: JSON.stringify(data),
+  });
+  const j = await r.json().catch(() => ({ error: "No connection" }));
+  if (!r.ok) throw new Error(j.error || "Something went wrong");
+  return j;
+}
+const standalone = () => matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+const isIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+const hh = (h) => (h % 12 || 12) + (h < 12 ? "am" : "pm");
+
+async function load() {
+  try { ME = await api("me"); } catch (e) { $("#app").innerHTML = `<div class="card"><p>${esc(e.message)}</p></div>`; return; }
+  try { BRAIN = await (await fetch("/brain.json", { cache: "no-store" })).json(); } catch (e) { BRAIN = null; }
+  if (ME.member && ME.member.admin_here) { try { ADMIN = await api("admin"); } catch (e) { ADMIN = null; } }
+  render();
+}
+
+function render() {
+  const m = ME.member;
+  let h = "";
+  if (!m) h = joinCard();
+  else if (m.status === "pending") h = `<div class="card"><h1>Hi ${esc(m.name)}</h1><p>You're on the list. An admin will approve you soon, then this page opens up.</p><p class="muted">You'll get a notification when you're in, if you turn them on below.</p></div>` + notifyCard();
+  else if (m.status === "blocked") h = `<div class="card"><h1>Not active</h1><p>This account isn't active. Speak to the club.</p></div>`;
+  else h = `<div class="card"><h1>Hi ${esc(m.name)}</h1><p class="muted">Game days come in by themselves when our permission is published. After each game we ask how the wind really was, and that teaches the forecast.</p></div>`
+      + notifyCard() + gamesCard() + statsCard() + brainCard() + (m.admin_here ? adminCard() : m.admin ? `<div class="card"><h2>Admin</h2><p class="muted">Admin tools on this phone are waiting for approval from your other phone (Admin → Devices).</p></div>` : "")
+      + `<p class="muted" style="text-align:center"><a href="#" id="logout">Sign out on this phone</a></p>`;
+  $("#app").innerHTML = h;
+  wire();
+  const hash = location.hash.slice(1);
+  if (hash) { const el = document.getElementById(hash); if (el) el.scrollIntoView({ block: "start" }); }
+}
+
+function joinCard() {
+  return `<div class="card"><h1>Join the club app</h1>
+  <p>For Birmingham Kite Club members only. An admin approves every new member.</p>
+  <label for="jn">Your name</label><input id="jn" autocomplete="name" maxlength="40">
+  <label for="jp">Mobile number</label><input id="jp" type="tel" autocomplete="tel" placeholder="07…">
+  <label for="ja">Where you drive from</label><select id="ja">${AREAS.map((a) => `<option>${a}</option>`).join("")}</select>
+  <p class="muted" style="margin-top:10px">Already joined on another phone? Use the same mobile number.</p>
+  <div class="row"><button id="join">Join</button></div><div class="err" id="jerr"></div></div>`;
+}
+
+function notifyCard() {
+  const supported = "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+  let inner;
+  if (isIOS() && !standalone()) {
+    inner = `<p>On iPhone, notifications work once the app is on your home screen:</p>
+      <p>1. Tap <b>Share</b> (the square with the arrow) at the bottom of Safari.<br>2. Tap <b>Add to Home Screen</b>.<br>3. Open <b>Kite Club</b> from your home screen and join there with the same number.</p>`;
+  } else if (!supported) {
+    inner = `<p class="muted">This browser can't show notifications. Use Chrome on Android, or Safari on iPhone with the app on your home screen.</p>`;
+  } else if (Notification.permission === "denied") {
+    inner = `<p>Notifications are blocked for this site. Turn them on in your phone's settings for this app, then reopen it.</p>`;
+  } else if (Notification.permission === "granted" && ME.devices > 0) {
+    inner = `<p class="ok">Notifications are on.</p><div class="row"><button class="ghost small" id="test">Send me a test</button><button class="ghost small" id="resub">Fix notifications</button></div>`;
+  } else {
+    inner = `<p>Turn on notifications so we can tell you when a game day is published, and ask how the wind was after.</p><div class="row"><button id="sub">Turn on notifications</button></div>`;
+  }
+  const install = !standalone() && !isIOS() ? `<p class="muted" style="margin-top:10px">Tip: install the app from your browser menu (<b>Install app</b> or <b>Add to Home screen</b>).</p>` : "";
+  return `<div class="card" id="notify"><h2>Notifications</h2>${inner}${install}<div class="err" id="nerr"></div></div>`;
+}
+
+function gamesCard() {
+  const gs = ME.games || [];
+  const up = gs.filter((g) => !g.past), past = gs.filter((g) => g.past).reverse();
+  let h = `<div class="card" id="games"><h2>Game days</h2>`;
+  if (!gs.length) h += `<p class="muted">No game days yet. They show up here when our permission (NOTAM) is published, or when an admin adds one.</p>`;
+  for (const g of up) h += `<div class="game" id="g${g.id}"><div class="gt">${esc(g.beach)} · ${esc(g.nice)}${g.today ? '<span class="pill today">today</span>' : ""}${g.ref ? `<span class="pill">${esc(g.ref)}</span>` : ""}</div>
+    <p class="muted">${g.n_going} going</p>
+    <div class="seg"><button data-go="${g.id}" data-v="1" class="${g.going === 1 ? "on good" : ""}">I'm going</button><button data-go="${g.id}" data-v="0" class="${g.going === 0 ? "on" : ""}">Not going</button></div>
+    ${g.today ? surveyForm(g) : ""}</div>`;
+  if (past.length) h += `<h2 style="margin-top:16px">How was the wind?</h2>`;
+  for (const g of past) h += `<div class="game" id="s${g.id}"><div class="gt">${esc(g.beach)} · ${esc(g.nice)}</div>${surveyForm(g)}</div>`;
+  return h + `</div>`;
+}
+
+function surveyForm(g) {
+  if (g.report && !DRAFT[g.id]) {
+    const slots = Object.entries(g.report).map(([s, v]) => `${hh(+s)} ${WORDS[v]}`).join(" · ") + (g.rain ? " · " + RAIN[g.rain] : "");
+    return `<p class="ok">Thanks, your report is in.</p><p class="muted">${esc(slots)}</p><button class="ghost small" data-edit="${g.id}">Change it</button>`;
+  }
+  if (g.flew === 0 && !DRAFT[g.id]) return `<p class="muted">You said you didn't fly.</p><button class="ghost small" data-edit="${g.id}">Change it</button>`;
+  const d = DRAFT[g.id] || (DRAFT[g.id] = { flew: g.report ? 1 : null, slots: { ...(g.report || {}) }, rain: g.rain });
+  let h = `<p style="margin-top:8px"><b>Did you fly?</b></p><div class="seg"><button data-flew="${g.id}" data-v="1" class="${d.flew === 1 ? "on good" : ""}">Yes</button><button data-flew="${g.id}" data-v="0" class="${d.flew === 0 ? "on" : ""}">No</button></div>`;
+  if (d.flew === 1) {
+    h += `<p style="margin-top:12px"><b>How was the wind?</b> <span class="muted">One tap per time. Skip times you weren't there.</span></p>`;
+    for (const s of g.slots) {
+      h += `<div class="slot"><b>${hh(s)}–${hh(s + 2)}</b><div class="seg">${Object.keys(WORDS).map((v) =>
+        `<button data-slot="${g.id}" data-s="${s}" data-v="${v}" class="${d.slots[s] === v ? "on " + v : ""}">${WORDS[v]}</button>`).join("")}</div></div>`;
+    }
+    h += `<p style="margin-top:12px"><b>Rain?</b></p><div class="seg">${Object.keys(RAIN).map((v) =>
+      `<button data-rain="${g.id}" data-v="${v}" class="${d.rain === v ? "on good" : ""}">${RAIN[v]}</button>`).join("")}</div>`;
+    h += `<label for="note${g.id}">Anything else? <span class="muted">(optional)</span></label><textarea id="note${g.id}" maxlength="300" placeholder="e.g. strong gusts after 2pm, wind turned onshore at 3">${esc(d.note || "")}</textarea>`;
+  }
+  if (d.flew !== null) h += `<div class="row" style="margin-top:10px"><button data-send="${g.id}">Send</button></div><div class="err" id="serr${g.id}"></div>`;
+  return h;
+}
+
+function statsCard() {
+  const st = ME.stats; if (!st || !st.club) return "";
+  const c = st.club;
+  let h = `<div class="card"><h2>Club stats</h2><div class="stat"><div><b>${c.games}</b>game days</div><div><b>${c.flights}</b>times flown</div><div><b>${c.members}</b>members</div><div><b>${st.mine.flights}</b>you've flown</div></div>`;
+  if (st.beaches.length) h += `<table><tr><th>Beach</th><th>Game days</th><th>Times flown</th></tr>${st.beaches.map((b) => `<tr><td>${esc(b.beach)}</td><td>${b.games}</td><td>${b.flights || 0}</td></tr>`).join("")}</table>`;
+  if (st.people.length) h += `<p style="margin-top:12px"><b>Most days out</b></p><table>${st.people.map((p, i) => `<tr><td>${i + 1}. ${esc(p.name)}</td><td>${p.flights}</td></tr>`).join("")}</table>`;
+  if (!st.beaches.length) h += `<p class="muted">Fills up after the first game day.</p>`;
+  return h + `</div>`;
+}
+
+function brainCard() {
+  if (!BRAIN || !BRAIN.beaches) return "";
+  const rows = Object.entries(BRAIN.beaches).sort((a, b) => b[1].slots - a[1].slots);
+  if (!rows.length) return `<div class="card"><h2>What the forecast has learned</h2><p class="muted">Nothing yet. Every survey after a game teaches it how each beach really flies.</p></div>`;
+  return `<div class="card brain"><h2>What the forecast has learned</h2><table><tr><th>Beach</th><th>Reports</th><th>What members felt</th></tr>${rows.map(([b, r]) =>
+    `<tr><td>${esc(b)}</td><td>${r.slots}</td><td>${esc(r.says)}</td></tr>`).join("")}</table>
+    <p class="muted" style="margin-top:8px">${esc(BRAIN.note || "")}</p></div>`;
+}
+
+function adminCard() {
+  if (!ADMIN) return `<div class="card"><h2>Admin</h2><p class="muted">Couldn't load.</p></div>`;
+  const pending = ADMIN.members.filter((m) => m.status === "pending");
+  const beaches = (BRAIN && BRAIN.all_beaches) || [];
+  let h = `<div class="card" id="admin"><h2>Admin</h2>`;
+  if (pending.length) h += `<p><b>Waiting to join (${pending.length})</b></p><table>${pending.map((m) =>
+    `<tr><td>${esc(m.name)}<br><span class="muted">${esc(m.area || "")} · <a href="tel:${esc(m.phone)}">${esc(m.phone)}</a></span></td><td style="text-align:right;white-space:nowrap"><button class="small" data-mem="${m.id}" data-st="ok">Approve</button> <button class="ghost small" data-mem="${m.id}" data-st="blocked">Refuse</button></td></tr>`).join("")}</table>`;
+  if (ADMIN.waiting.length) h += `<p style="margin-top:12px"><b>Devices asking for admin</b></p><table>${ADMIN.waiting.map((d) =>
+    `<tr><td>${esc(d.name)}<br><span class="muted">${esc(d.ua)} · ${esc(d.created.slice(0, 16).replace("T", " "))}</span></td><td style="text-align:right;white-space:nowrap"><button class="small" data-dev="${d.id}" data-ok="1">Allow</button> <button class="ghost small" data-dev="${d.id}" data-ok="0">Remove</button></td></tr>`).join("")}</table>`;
+  h += `<p style="margin-top:12px"><b>Add a game day</b> <span class="muted">(ones with our permission number come in by themselves)</span></p>
+    <div class="row"><select id="gb" style="flex:2">${beaches.map((b) => `<option>${esc(b)}</option>`).join("")}<option value="">Other…</option></select><input id="gd" type="date" style="flex:1;min-width:150px"></div>
+    <input id="gbo" class="hide" placeholder="Beach name" style="margin-top:8px"><div class="row" style="margin-top:8px"><button id="addg">Add and tell members</button></div><div class="err" id="gerr"></div>`;
+  h += `<p style="margin-top:12px"><b>Games</b></p><table><tr><th>Day</th><th>Going</th><th>Flew / reports</th><th></th></tr>${ADMIN.games.map((g) =>
+    `<tr><td>${esc(g.beach)}<br><span class="muted">${esc(g.date)}${g.ref ? " · " + esc(g.ref) : ""}</span></td><td>${g.n_going}<br><span class="muted">${esc(g.who_going.join(", "))}</span></td><td>${g.n_flew} / ${g.n_reports}<br><span class="muted">${esc(g.who_flew.join(", "))}</span></td>
+     <td style="text-align:right;white-space:nowrap"><button class="ghost small" data-ask="${g.id}">Ask now</button> <button class="ghost small" data-del="${g.id}">Delete</button></td></tr>`).join("")}</table>`;
+  const active = ADMIN.members.filter((m) => m.status !== "pending");
+  h += `<p style="margin-top:12px"><b>Members (${active.filter((m) => m.status === "ok").length})</b></p><table><tr><th>Name</th><th>Phones</th><th>Said going / flew / surveys</th><th></th></tr>${active.map((m) =>
+    `<tr><td>${esc(m.name)}${m.admin ? '<span class="pill">admin</span>' : ""}${m.status === "blocked" ? '<span class="pill">refused</span>' : ""}<br><span class="muted">${esc(m.area || "")} · <a href="tel:${esc(m.phone)}">${esc(m.phone)}</a></span></td><td>${m.devices}</td><td>${m.said_going} / ${m.flew} / ${m.reports}</td>
+     <td style="text-align:right;white-space:nowrap">${m.status === "ok" ? `<button class="ghost small" data-mem="${m.id}" data-adm="${m.admin ? 0 : 1}">${m.admin ? "Remove admin" : "Make admin"}</button> <button class="ghost small" data-mem="${m.id}" data-st="blocked">Remove</button>` : `<button class="ghost small" data-mem="${m.id}" data-st="ok">Allow back</button>`}</td></tr>`).join("")}</table>`;
+  return h + `<div class="err" id="aerr"></div></div>`;
+}
+
+async function subscribe() {
+  const reg = await navigator.serviceWorker.register("/sw.js");
+  await navigator.serviceWorker.ready;
+  const perm = await Notification.requestPermission();
+  if (perm !== "granted") throw new Error("Notifications weren't allowed.");
+  const key = Uint8Array.from(atob(ME.vapid.replace(/-/g, "+").replace(/_/g, "/") + "==".slice(0, (4 - ME.vapid.length % 4) % 4)), (c) => c.charCodeAt(0));
+  let sub = await reg.pushManager.getSubscription();
+  if (sub && sub.options && sub.options.applicationServerKey) {
+    const old = new Uint8Array(sub.options.applicationServerKey);
+    if (old.length !== key.length || old.some((b, i) => b !== key[i])) { await sub.unsubscribe(); sub = null; }
+  }
+  if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
+  await api("sub", sub.toJSON());
+}
+
+function wire() {
+  const on = (sel, fn) => document.querySelectorAll(sel).forEach((el) => el.addEventListener("click", (e) => { e.preventDefault(); fn(el); }));
+  const busy = async (btn, errEl, fn) => {
+    btn.disabled = true; if (errEl) errEl.textContent = "";
+    try { await fn(); } catch (e) { if (errEl) errEl.textContent = e.message; else alert(e.message); } finally { btn.disabled = false; }
+  };
+  on("#join", (b) => busy(b, $("#jerr"), async () => { ME = await api("join", { name: $("#jn").value, phone: $("#jp").value, area: $("#ja").value }); await load(); }));
+  on("#sub", (b) => busy(b, $("#nerr"), async () => { await subscribe(); await load(); }));
+  on("#resub", (b) => busy(b, $("#nerr"), async () => { await subscribe(); await load(); }));
+  on("#test", (b) => busy(b, $("#nerr"), async () => { const r = await api("test", {}); $("#nerr").textContent = r.sent ? "Sent. It should arrive in a few seconds." : "Couldn't reach your phone. Tap Fix notifications."; }));
+  on("#logout", async () => { await api("logout", {}); location.reload(); });
+  on("[data-go]", (b) => busy(b, null, async () => { ME = await api("going", { game: +b.dataset.go, going: +b.dataset.v }); render(); }));
+  on("[data-edit]", (b) => { const g = ME.games.find((x) => x.id === +b.dataset.edit); DRAFT[g.id] = { flew: g.flew === 0 ? 0 : 1, slots: { ...(g.report || {}) }, rain: g.rain }; render(); });
+  on("[data-rain]", (b) => { const d = DRAFT[+b.dataset.rain]; d.note = ($("#note" + b.dataset.rain) || {}).value || d.note; d.rain = b.dataset.v; render(); });
+  on("[data-flew]", (b) => { const d = DRAFT[+b.dataset.flew]; d.flew = +b.dataset.v; render(); });
+  on("[data-slot]", (b) => { const d = DRAFT[+b.dataset.slot], s = +b.dataset.s; d.note = ($("#note" + b.dataset.slot) || {}).value || d.note; d.slots[s] = d.slots[s] === b.dataset.v ? undefined : b.dataset.v; if (!d.slots[s]) delete d.slots[s]; render(); });
+  on("[data-send]", (b) => busy(b, $("#serr" + b.dataset.send), async () => {
+    const id = +b.dataset.send, d = DRAFT[id];
+    if (d.flew === 1 && !Object.keys(d.slots).length) throw new Error("Tap how the wind was for at least one time.");
+    ME = await api("report", { game: id, flew: d.flew, slots: d.slots, rain: d.rain || null, note: ($("#note" + id) || {}).value || "" });
+    delete DRAFT[id]; render();
+  }));
+  // admin
+  const adm = async (path, data) => { ADMIN = await api(path, data); render(); };
+  on("[data-mem]", (b) => busy(b, $("#aerr"), () => adm("admin/member", b.dataset.adm !== undefined ? { id: +b.dataset.mem, admin: +b.dataset.adm } : { id: +b.dataset.mem, status: b.dataset.st })));
+  on("[data-dev]", (b) => busy(b, $("#aerr"), () => adm("admin/device", { id: b.dataset.dev, ok: +b.dataset.ok })));
+  on("[data-del]", (b) => { if (confirm("Delete this game day and its reports?")) busy(b, $("#aerr"), () => adm("admin/game", { id: +b.dataset.del, delete: 1 })); });
+  on("[data-ask]", (b) => { if (confirm("Send the survey to every member now?")) busy(b, $("#aerr"), async () => { await adm("admin/survey", { game: +b.dataset.ask }); $("#aerr").textContent = "Survey sent."; }); });
+  document.querySelectorAll("textarea[id^=note]").forEach((t) => t.addEventListener("input", () => { const d = DRAFT[+t.id.slice(4)]; if (d) d.note = t.value; }));
+  const gb = $("#gb"); if (gb) gb.addEventListener("change", () => $("#gbo").classList.toggle("hide", gb.value !== ""));
+  on("#addg", (b) => busy(b, $("#gerr"), async () => {
+    const beach = $("#gb").value || $("#gbo").value;
+    const r = await api("admin/game", { beach, date: $("#gd").value });
+    ADMIN = r; ME = await api("me"); render(); $("#gerr").textContent = "Added.";
+  }));
+}
+
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
+addEventListener("hashchange", () => { const el = document.getElementById(location.hash.slice(1)); if (el) el.scrollIntoView(); });
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && ME) load(); });
+load();
+</script>
+</body>
+</html>

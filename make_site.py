@@ -2,12 +2,12 @@
 """Build the club site (birmingham-kite-club.pages.dev) from docs/: the wind forecast as the
 home page with a 'Beaches' tab next to Forecast / Wind map, and the beaches map at /beaches.
 Also makes the site installable on a phone (PWA): manifest, kite icons, a small service worker."""
-import os, shutil, struct, zlib
+import json, os, shutil, struct, zlib
 os.makedirs("site", exist_ok=True)
 w = open("docs/prototype.html", encoding="utf-8").read()
 anchor = '<button class="nb" data-s="live">Wind map</button>'
-tab = ('<a class="nb" href="/beaches" style="text-decoration:none;display:inline-flex;'
-       'align-items:center">Beaches</a>')
+tab = ''.join('<a class="nb" href="/%s" style="text-decoration:none;display:inline-flex;align-items:center">%s</a>'
+              % (path, label) for path, label in (("beaches", "Beaches"), ("club", "Club")))
 if anchor in w:
     w = w.replace(anchor, anchor + tab, 1)
 else:  # page layout changed: fall back to a floating button so the map stays reachable
@@ -17,6 +17,9 @@ else:  # page layout changed: fall back to a floating button so the map stays re
     i = w.rfind("</body>")
     w = w[:i] + btn + w[i:] if i >= 0 else w + btn
 b = open("docs/beaches.html", encoding="utf-8").read()
+# the beaches page header: a Club link beside its "Wind forecast" link
+b = b.replace('>Wind forecast</a>', '>Wind forecast</a><a class="wf" href="/club" style="margin-left:8px">Club</a>', 1)
+club = open("club_page.html", encoding="utf-8").read()
 
 # ---- install on phone (PWA) ----
 THEME = "#1f6fd1"
@@ -75,7 +78,7 @@ png("site/icon-512.png", 512, .08)
 png("site/icon-maskable-512.png", 512, .18)
 png("site/apple-touch-icon.png", 180, .1)
 open("site/manifest.json", "w", encoding="utf-8").write("""{
-  "name": "Birmingham Kite Club",
+  "name": "Agentic Kite Club",
   "short_name": "Kite Club",
   "description": "Wind forecast and beaches for the club",
   "start_url": "/",
@@ -92,12 +95,28 @@ open("site/manifest.json", "w", encoding="utf-8").write("""{
 }
 """ % THEME)
 # Network first, so the forecast is always the newest; the last copy shows when there is no signal.
-open("site/sw.js", "w", encoding="utf-8").write("""const C = 'kite-club-v1';
+open("site/sw.js", "w", encoding="utf-8").write("""const C = 'kite-club-v2';
 self.addEventListener('install', e => self.skipWaiting());
 self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
+// A push carries no text: ask the club app what it is about, then show it.
+self.addEventListener('push', e => {
+  e.waitUntil(fetch('/api/pending', {credentials: 'same-origin', cache: 'no-store'})
+    .then(r => r.json()).catch(() => ({title: 'Agentic Kite Club', body: 'Open the app', url: '/club'}))
+    .then(p => self.registration.showNotification(p.title || 'Agentic Kite Club', {
+      body: p.body || '', icon: '/icon-192.png', badge: '/icon-192.png', data: {url: p.url || '/club'}, tag: p.url || 'kc'})));
+});
+self.addEventListener('notificationclick', e => {
+  e.notification.close();
+  const url = (e.notification.data && e.notification.data.url) || '/club';
+  e.waitUntil(self.clients.matchAll({type: 'window', includeUncontrolled: true}).then(list => {
+    for (const c of list) { if ('focus' in c) { c.navigate(url).catch(() => {}); return c.focus(); } }
+    return self.clients.openWindow(url);
+  }));
+});
 self.addEventListener('fetch', e => {
   const r = e.request;
   if (r.method !== 'GET' || new URL(r.url).origin !== location.origin) return;
+  if (new URL(r.url).pathname.startsWith('/api/')) return;   // never cache members' data
   e.respondWith(fetch(r).then(res => {
     if (res.ok) { const copy = res.clone(); caches.open(C).then(c => c.put(r, copy)); }
     return res;
@@ -109,4 +128,30 @@ open("site/_headers", "w", encoding="utf-8").write(
 
 open("site/index.html", "w", encoding="utf-8").write(pwa(w))
 open("site/beaches.html", "w", encoding="utf-8").write(pwa(b))
+open("site/club.html", "w", encoding="utf-8").write(pwa(club))
+
+# ---- the club app's server part and its data ----
+# Pages Functions live in ./functions next to where wrangler runs; /api/* goes to club_api.js.
+os.makedirs("functions/api", exist_ok=True)
+shutil.copy("club_api.js", "functions/api/[[route]].js")
+# what the server reads to find game days: NOTAMs near our beaches (it keeps only ours, by permission number)
+try:
+    rich = json.load(open("rich.json", encoding="utf-8"))
+    notams = [{k: it.get(k) for k in ("beach", "ref", "text", "from", "to")} for it in rich.get("notam", {}).get("items", [])]
+except Exception:
+    notams = []
+open("site/club-data.json", "w", encoding="utf-8").write(json.dumps({"notams": notams}))
+if os.path.exists("docs/club/brain.json"):
+    shutil.copy("docs/club/brain.json", "site/brain.json")
+else:
+    open("site/brain.json", "w", encoding="utf-8").write(json.dumps(
+        {"beaches": {}, "all_beaches": [s["name"] for s in json.load(open("config.json"))["sites"]]}))
+# nudge the club app: pick up new game days, send game-day notices and after-game surveys.
+# (Runs before this build's deploy, so it works from the last deploy's NOTAM list: at most 2 h behind.)
+try:
+    import urllib.request
+    req = urllib.request.Request("https://birmingham-kite-club.pages.dev/api/tick", headers={"User-Agent": "kite-club-build/1.0"})
+    print("club tick:", urllib.request.urlopen(req, timeout=60).read().decode()[:300])
+except Exception as e:
+    print("club tick skipped:", e)
 print("site built:", sorted(os.listdir("site")), "tab" if anchor in w else "floating button")

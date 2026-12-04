@@ -17,6 +17,12 @@ ROOT = os.path.dirname(os.path.abspath(__file__))
 # column fell back to the Open-Meteo stand-in.
 if os.environ.get("GITHUB_ACTIONS"):
     subprocess.call([sys.executable, "-m", "pip", "install", "-q", "h5py", "numpy", "eccodes"])
+# The club brain first: what members felt after each game -> docs/club/brain.json, which build.py reads.
+try:
+    import club_learn
+    print("== club brain:", club_learn.learn())
+except Exception as e:
+    print("== club brain skipped:", e)
 for script in ["build.py", "_prototype_data.py", "_prototype_page.py"]:
     print("== running", script)
     subprocess.check_call([sys.executable, os.path.join(ROOT, script)])
@@ -27,4 +33,9 @@ try:
     print("== observations:", src_obs.collect(json.load(open(os.path.join(ROOT, "config.json")))["sites"]))
 except Exception as e:
     print("== observations skipped:", e)
+# bank today's hourly forecast per beach, so tonight's survey answers can be matched to it
+try:
+    print("== club forecast snapshot:", club_learn.snapshot())
+except Exception as e:
+    print("== club forecast snapshot skipped:", e)
 print("== done: docs/index.html, docs/board.json, docs/prototype.html")

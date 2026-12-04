@@ -120,7 +120,7 @@ def main():
         dates = sorted({d for m in B.DECIDE if m in per for d in per[m]})
         days = []
         for dt in dates:
-            rec = B.day_record(per, dt, face, today, rainper)
+            rec = B.day_record(per, dt, face, today, rainper, s["name"])
             m = rec["models"]
             w = rec["wet"]
             row = {"dd": rec["dd"], "wd": rec["wd"], "ld": rec["lead"], "v": rec["verdict"],
