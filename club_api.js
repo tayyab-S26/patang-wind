@@ -25,6 +25,12 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS inbox (id INTEGER PRIMARY KEY, member_id INTEGER, kind TEXT, game_id INTEGER,
      title TEXT, body TEXT, url TEXT, created TEXT)`,
   `CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT)`,
+  // every kite NOTAM in the UK as we saw it (admin only). first_seen = when our 2-hourly read first had it;
+  // gone_at = it left the map before its end time (withdrawn or replaced). source = where we first saw it
+  // ('notaminfo' live read, or 'history' = our forecast page's git history, beaches nearby only); live = 1 once a live read has it.
+  `CREATE TABLE IF NOT EXISTS notam_log (ref TEXT PRIMARY KEY, place TEXT, lat REAL, lon REAL, text TEXT,
+     phones TEXT, ar TEXT, from_t TEXT, to_t TEXT, first_seen TEXT, last_seen TEXT, gone_at TEXT, source TEXT,
+     live INTEGER DEFAULT 0)`,
 ];
 let schemaReady = false;
 async function ensureSchema(db) {
@@ -148,12 +154,15 @@ function slotsFor(g) {   // 2-hour survey slots inside the game window (UK time)
   return out.length ? out : [10, 12, 14];
 }
 
-async function syncGames(db, env, origin) {
-  let data;
+async function clubData(env, origin) {
   try {
     const r = await env.ASSETS.fetch(new Request(origin + "/club-data.json"));
-    data = await r.json();
-  } catch (e) { return { synced: 0, error: "no club-data.json" }; }
+    return await r.json();
+  } catch (e) { return null; }
+}
+
+async function syncGames(db, data) {
+  if (!data) return { synced: 0, error: "no club-data.json" };
   let n = 0;
   for (const it of data.notams || []) {
     if (!CLUB_ARS.some((ar) => (it.text || "").includes(ar))) continue;
@@ -167,8 +176,108 @@ async function syncGames(db, env, origin) {
   return { synced: n };
 }
 
+// ---------- other groups' NOTAMs (admin log) ----------
+const phonesOf = (text) => [...new Set((String(text).match(/0\d{4}\s?\d{6}/g) || []).map((p) => p.replace(/\s/g, "")))];
+async function logKite(db, kd) {
+  if (!kd || !kd.ok || !Array.isArray(kd.items) || !kd.at) return { logged: 0, skipped: "no kite list this build" };
+  const stmts = [];
+  for (const n of kd.items) {
+    if (!n || !n.ref) continue;
+    const text = String(n.text || "");
+    stmts.push(db.prepare(`INSERT INTO notam_log (ref, place, lat, lon, text, phones, ar, from_t, to_t, first_seen, last_seen, source, live)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?, 'notaminfo', 1)
+        ON CONFLICT(ref) DO UPDATE SET text = excluded.text, phones = excluded.phones, ar = excluded.ar,
+          from_t = excluded.from_t, to_t = excluded.to_t, last_seen = excluded.last_seen, gone_at = NULL, live = 1`)
+      .bind(n.ref, ((text.match(/\(([^)]*)\)/) || [])[1] || "").slice(0, 80), +n.lat || null, +n.lon || null, text.slice(0, 600),
+        phonesOf(text).join(","), (text.match(/AR-\d{4}-\d+(?:\/\d+)?/) || [""])[0], n.from || null, n.to || null, kd.at, kd.at));
+  }
+  // still due to run but no longer on the map = withdrawn or replaced
+  stmts.push(db.prepare(`UPDATE notam_log SET gone_at = ? WHERE live = 1 AND gone_at IS NULL AND last_seen < ?
+      AND (to_t IS NULL OR to_t > ?)`).bind(kd.at, kd.at, kd.at));
+  await db.batch(stmts);
+  return { logged: stmts.length - 1 };
+}
+
+async function notamView(db) {
+  const rows = (await db.prepare("SELECT * FROM notam_log ORDER BY from_t DESC LIMIT 2000").all()).results;
+  let watch = [];
+  try { watch = JSON.parse((await db.prepare("SELECT v FROM kv WHERE k = 'notam_watch'").first())?.v || "[]"); } catch (e) {}
+  // A watched group (named by an admin) gets every notice carrying one of its numbers, so a joint
+  // notice shows under each society on it. The rest: one group per set of linked phone numbers.
+  const start = {};   // first read of each source: what was already up then has no real "first seen"
+  rows.forEach((r) => { if (r.first_seen && (!start[r.source] || r.first_seen < start[r.source])) start[r.source] = r.first_seen; });
+  const parent = {};
+  const find = (x) => (parent[x] === x ? x : (parent[x] = find(parent[x])));
+  const groups = {};
+  const item = (r) => {
+    const lead = r.from_t && r.first_seen && r.first_seen !== start[r.source]
+      ? Math.round((new Date(r.from_t) - new Date(r.first_seen)) / 3600000) : null;
+    return { ref: r.ref, place: r.place, from: r.from_t, to: r.to_t, ar: r.ar, phones: r.phones,
+      first_seen: r.first_seen, gone_at: r.gone_at, source: r.source, lead_h: lead };
+  };
+  const add = (k, w, r, ph) => {
+    const g = groups[k] || (groups[k] = { w, phones: new Set(w ? w.phones : []), items: [] });
+    if (!w) ph.forEach((p) => g.phones.add(p));
+    g.items.push(item(r));
+  };
+  const rest = [];
+  for (const r of rows) {
+    const ph = r.phones ? r.phones.split(",") : [];
+    const ws = watch.filter((x) => (x.phones || []).some((p) => ph.includes(p)));
+    if (ws.length) ws.forEach((w) => add("w:" + w.label, w, r, ph));
+    else {
+      const key = ph.length ? ph : ["?" + r.ref];
+      key.forEach((p) => { if (!(p in parent)) parent[p] = p; });
+      key.slice(1).forEach((p) => { parent[find(p)] = find(key[0]); });
+      rest.push([r, key, ph]);
+    }
+  }
+  for (const [r, key, ph] of rest) add("u:" + find(key[0]), null, r, ph);
+  const out = Object.values(groups).map((g) => {
+    const phones = [...g.phones], w = g.w;
+    const places = {};
+    g.items.forEach((i) => { const p = (i.place || "?").replace(/ KITE FLYING SITE.*| KITE SITE.*|,.*$/i, ""); places[p] = (places[p] || 0) + 1; });
+    const days = new Set(g.items.filter((i) => i.from).map((i) => uk(new Date(i.from)).date));
+    const leads = g.items.map((i) => i.lead_h).filter((x) => x !== null).sort((a, b) => a - b);
+    return { label: w ? w.label : "", watched: !!w, phones, n: g.items.length, days: days.size,
+      gone: g.items.filter((i) => i.gone_at).length,
+      places: Object.entries(places).sort((a, b) => b[1] - a[1]),
+      lead_h_median: leads.length ? leads[Math.floor(leads.length / 2)] : null,
+      first: g.items.reduce((m, i) => (i.from && (!m || i.from < m) ? i.from : m), null),
+      last: g.items.reduce((m, i) => (i.from && (!m || i.from > m) ? i.from : m), null), items: g.items };
+  }).sort((a, b) => (b.watched - a.watched) || (b.last || "").localeCompare(a.last || ""));
+  // by site: notices within ~2 km of each other are one site; who files there and how often
+  const sites = [];
+  for (const r of rows) {
+    const lat = +r.lat, lon = +r.lon;
+    const nm = (r.place || "?").replace(/ KITE FLYING SITE.*| KITE SITE.*|,.*$/i, "");
+    let st = lat && lon ? sites.find((x) => x.lat && Math.abs(x.lat - lat) < 0.02 && Math.abs(x.lon - lon) < 0.03)
+      : sites.find((x) => nm.toUpperCase() in x.up);
+    if (!st) sites.push(st = { lat, lon, names: {}, up: {}, items: [] });
+    st.up[nm.toUpperCase()] = 1;
+    st.names[nm] = (st.names[nm] || 0) + 1;
+    st.items.push(item(r));
+  }
+  const who = (ph) => {
+    const ws = watch.filter((x) => (x.phones || []).some((p) => (ph || "").split(",").includes(p)));
+    return ws.length ? ws.map((w) => w.label).join(" + ") : (ph || "?").split(",")[0];
+  };
+  const bySite = sites.map((st) => {
+    const by = {};
+    st.items.forEach((i) => { const k = who(i.phones); by[k] = (by[k] || 0) + 1; });
+    const days = new Set(st.items.filter((i) => i.from).map((i) => uk(new Date(i.from)).date));
+    return { name: Object.entries(st.names).sort((a, b) => b[1] - a[1])[0][0], lat: st.lat, lon: st.lon,
+      n: st.items.length, days: days.size, who: Object.entries(by).sort((a, b) => b[1] - a[1]),
+      last: st.items.reduce((m, i) => (i.from && (!m || i.from > m) ? i.from : m), null),
+      items: st.items.map((i) => ({ ...i, who: who(i.phones) })) };
+  }).sort((a, b) => b.days - a.days || (b.last || "").localeCompare(a.last || ""));
+  return { sites: bySite, groups: out, since: rows.reduce((m, r) => (r.first_seen && (!m || r.first_seen < m) ? r.first_seen : m), null), total: rows.length };
+}
+
 async function tick(db, env, origin) {
-  const out = { sync: await syncGames(db, env, origin), notices: [], surveys: [] };
+  const data = await clubData(env, origin);
+  const out = { sync: await syncGames(db, data), notices: [], surveys: [] };
+  try { out.kite = await logKite(db, data && data.kite); } catch (e) { out.kite = { error: String(e.message || e) }; }
   const t = uk();
   const quiet = t.hour < 8 || t.hour >= 21;       // nobody gets a buzz at night
   if (quiet) { out.quiet = true; return out; }
@@ -391,6 +500,19 @@ export async function onRequest(ctx) {
       if (!isAdmin(w)) return bad("Admins only.", 403);
       if (route === "admin" && method === "GET") return json(await adminView(db));
       const b = method === "POST" ? await body(req) : {};
+      if (route === "admin/notams" && method === "GET") return json(await notamView(db));
+      if (route === "admin/notams" && method === "POST") {   // name / stop watching a group (keyed by its phones)
+        let watch = [];
+        try { watch = JSON.parse((await db.prepare("SELECT v FROM kv WHERE k = 'notam_watch'").first())?.v || "[]"); } catch (e) {}
+        const phones = (Array.isArray(b.phones) ? b.phones : []).map((p) => digits(p)).filter((p) => p.length >= 10).slice(0, 10);
+        if (!phones.length) return bad("no phone numbers");
+        watch = watch.filter((x) => !(x.phones || []).some((p) => phones.includes(p)));
+        const label = clean(b.label, 60);
+        if (label) watch.push({ label, phones });
+        await db.prepare("INSERT INTO kv (k, v) VALUES ('notam_watch', ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v")
+          .bind(JSON.stringify(watch)).run();
+        return json(await notamView(db));
+      }
       if (route === "admin/member" && method === "POST") {
         const id = b.id | 0;
         if (id === w.member.id && (b.status !== "ok" || b.admin === 0)) return bad("You can't remove yourself.");

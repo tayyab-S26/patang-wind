@@ -140,7 +140,12 @@ try:
     notams = [{k: it.get(k) for k in ("beach", "ref", "text", "from", "to")} for it in rich.get("notam", {}).get("items", [])]
 except Exception:
     notams = []
-open("site/club-data.json", "w", encoding="utf-8").write(json.dumps({"notams": notams}))
+# every kite NOTAM in the UK (public data) for the admin log of other groups' permissions
+try:
+    kite = json.load(open("kite_notams.json", encoding="utf-8"))
+except Exception:
+    kite = {"ok": False, "items": []}
+open("site/club-data.json", "w", encoding="utf-8").write(json.dumps({"notams": notams, "kite": kite}))
 if os.path.exists("docs/club/brain.json"):
     shutil.copy("docs/club/brain.json", "site/brain.json")
 else:

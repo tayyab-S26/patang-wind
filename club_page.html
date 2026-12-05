@@ -70,7 +70,7 @@ const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<
 const AREAS = ["Birmingham", "Dudley", "Derby", "Northampton", "Luton", "East London", "South-west London", "Somewhere else"];
 const WORDS = { none: "No wind", light: "Too light", good: "Good", strong: "Too strong", gusty: "Too gusty", onshore: "Onshore / cross" };
 const RAIN = { dry: "Dry", light: "Some rain, still flew", stopped: "Rain stopped us" };
-let ME = null, ADMIN = null, BRAIN = null, DRAFT = {};
+let ME = null, ADMIN = null, BRAIN = null, DRAFT = {}, NOTAMS = null, NVIEW = "site";
 
 async function api(path, data) {
   const r = await fetch("/api/" + path, data === undefined ? { credentials: "same-origin" } : {
@@ -209,7 +209,37 @@ function adminCard() {
   h += `<p style="margin-top:12px"><b>Members (${active.filter((m) => m.status === "ok").length})</b></p><table><tr><th>Name</th><th>Phones</th><th>Said going / flew / surveys</th><th></th></tr>${active.map((m) =>
     `<tr><td>${esc(m.name)}${m.admin ? '<span class="pill">admin</span>' : ""}${m.status === "blocked" ? '<span class="pill">refused</span>' : ""}<br><span class="muted">${esc(m.area || "")} · <a href="tel:${esc(m.phone)}">${esc(m.phone)}</a></span></td><td>${m.devices}</td><td>${m.said_going} / ${m.flew} / ${m.reports}</td>
      <td style="text-align:right;white-space:nowrap">${m.status === "ok" ? `<button class="ghost small" data-mem="${m.id}" data-adm="${m.admin ? 0 : 1}">${m.admin ? "Remove admin" : "Make admin"}</button> <button class="ghost small" data-mem="${m.id}" data-st="blocked">Remove</button>` : `<button class="ghost small" data-mem="${m.id}" data-st="ok">Allow back</button>`}</td></tr>`).join("")}</table>`;
+  h += notamSection();
   return h + `<div class="err" id="aerr"></div></div>`;
+}
+
+// other groups' kite NOTAMs, grouped by their phone numbers (admin only, internal)
+const ukDay = (iso) => iso ? new Date(iso).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "Europe/London" }) : "";
+const ukHm = (iso) => iso ? new Date(iso).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/London" }) : "";
+const leadTxt = (h) => h === null || h === undefined ? "" : h < 0 ? "after start" : h < 48 ? h + " h ahead" : Math.round(h / 24) + " days ahead";
+function notamSection() {
+  let h = `<p style="margin-top:16px"><b>Other groups' NOTAMs</b> <span class="muted">(internal, admins only)</span></p>`;
+  if (!NOTAMS) return h + `<div class="row"><button class="ghost small" id="shown">Show</button></div><div class="err" id="nterr"></div>`;
+  h += `<p class="muted">${NOTAMS.total} kite NOTAMs logged since ${esc(ukDay(NOTAMS.since))}. Grouped by phone number. "Ahead" = how long before the start we first saw it (we check every 2 hours; before 5 Dec only notices near our beaches were kept).</p>`;
+  h += `<div class="row" style="margin:6px 0"><button class="${NVIEW === "site" ? "" : "ghost "}small" data-nv="site">By site (${NOTAMS.sites.length})</button> <button class="${NVIEW === "group" ? "" : "ghost "}small" data-nv="group">By group (${NOTAMS.groups.length})</button></div>`;
+  if (NVIEW === "site") {
+    for (const st of NOTAMS.sites) {
+      h += `<details style="margin-top:8px"><summary><b>${esc(st.name)}</b> <span class="muted">${st.days} days · ${esc(st.who.map(([w, n]) => w + (n > 1 ? " ×" + n : "")).join(", "))} · last ${esc(ukDay(st.last))}</span></summary>
+        <p class="muted" style="margin:6px 0"><a target="_blank" rel="noopener" href="https://www.google.com/maps?q=${st.lat},${st.lon}">Map</a></p>
+        <table><tr><th>Day</th><th>Who</th><th>Ref</th><th>Seen</th></tr>${st.items.map((i) =>
+        `<tr><td>${esc(ukDay(i.from))}<br><span class="muted">${esc(ukHm(i.from))}–${esc(ukHm(i.to))}</span></td><td>${esc(i.who)}</td><td>${esc(i.ref)}<br><span class="muted">${esc(i.ar)}</span></td><td>${esc(leadTxt(i.lead_h)) || '<span class="muted">already up</span>'}${i.gone_at ? '<br><span class="pill">gone ' + esc(ukDay(i.gone_at)) + "</span>" : ""}</td></tr>`).join("")}</table></details>`;
+    }
+    return h + `<div class="err" id="nterr"></div>`;
+  }
+  for (const [gi, g] of NOTAMS.groups.entries()) {
+    const head = `${g.label ? esc(g.label) : "Unnamed group"}${g.watched ? '<span class="pill">watching</span>' : ""}`;
+    h += `<details ${g.watched ? "open" : ""} style="margin-top:8px"><summary><b>${head}</b> <span class="muted">${g.n} NOTAMs · ${g.days} days · ${esc(g.places.slice(0, 4).map(([p, n]) => p + (n > 1 ? " ×" + n : "")).join(", "))}</span></summary>
+      <p class="muted" style="margin:6px 0">${g.phones.map((p) => `<a href="tel:${esc(p)}">${esc(p)}</a>`).join(" · ")}${g.lead_h_median !== null ? " · usually " + esc(leadTxt(g.lead_h_median)) : ""}${g.gone ? " · " + g.gone + " withdrawn or replaced" : ""}
+        <button class="ghost small" data-wg="${gi}">${g.watched ? "Rename / stop" : "Watch"}</button></p>
+      <table><tr><th>Day</th><th>Where</th><th>Ref</th><th>Seen</th></tr>${g.items.map((i) =>
+        `<tr><td>${esc(ukDay(i.from))}<br><span class="muted">${esc(ukHm(i.from))}–${esc(ukHm(i.to))}${i.to && i.from && ukDay(i.to) !== ukDay(i.from) ? " " + esc(ukDay(i.to)) : ""}</span></td><td>${esc(i.place)}</td><td>${esc(i.ref)}<br><span class="muted">${esc(i.ar)}</span></td><td>${esc(leadTxt(i.lead_h)) || '<span class="muted">already up</span>'}${i.gone_at ? '<br><span class="pill">gone ' + esc(ukDay(i.gone_at)) + "</span>" : ""}</td></tr>`).join("")}</table></details>`;
+  }
+  return h + `<div class="err" id="nterr"></div>`;
 }
 
 async function subscribe() {
@@ -255,6 +285,14 @@ function wire() {
   on("[data-dev]", (b) => busy(b, $("#aerr"), () => adm("admin/device", { id: b.dataset.dev, ok: +b.dataset.ok })));
   on("[data-del]", (b) => { if (confirm("Delete this game day and its reports?")) busy(b, $("#aerr"), () => adm("admin/game", { id: +b.dataset.del, delete: 1 })); });
   on("[data-ask]", (b) => { if (confirm("Send the survey to every member now?")) busy(b, $("#aerr"), async () => { await adm("admin/survey", { game: +b.dataset.ask }); $("#aerr").textContent = "Survey sent."; }); });
+  on("[data-nv]", (b) => { NVIEW = b.dataset.nv; render(); });
+  on("#shown", (b) => busy(b, $("#nterr"), async () => { NOTAMS = await api("admin/notams"); render(); }));
+  on("[data-wg]", (b) => {
+    const g = NOTAMS.groups[+b.dataset.wg];
+    const label = prompt(g.watched ? "New name, or leave empty to stop watching" : "Name for this group (e.g. BKSS)", g.label || "");
+    if (label === null) return;
+    busy(b, $("#nterr"), async () => { NOTAMS = await api("admin/notams", { phones: g.phones, label }); render(); });
+  });
   document.querySelectorAll("textarea[id^=note]").forEach((t) => t.addEventListener("input", () => { const d = DRAFT[+t.id.slice(4)]; if (d) d.note = t.value; }));
   const gb = $("#gb"); if (gb) gb.addEventListener("change", () => $("#gbo").classList.toggle("hide", gb.value !== ""));
   on("#addg", (b) => busy(b, $("#gerr"), async () => {

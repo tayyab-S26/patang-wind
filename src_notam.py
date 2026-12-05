@@ -13,11 +13,13 @@ Example of the shape (a Manchester group's, 11 Oct 2026):
   H6751/26 QWCLW 5315N00020E002
   KITE FLYING WI 1NM RADIUS OF 531455N 0001951E (CHAPEL ST LEONARDS). MAX HGT 3000FT AGL.
 """
-import datetime, json, math, re, urllib.request
+import datetime, json, math, os, re, urllib.request
 
 URL = "https://notaminfo.com/nationalmap"
 UA = {"User-Agent": "Mozilla/5.0 (patang-wind-planner; hobby; one request per 4h)"}
 NEAR_KM = 3.0
+# every kite/balloon NOTAM in the UK (not just ours), for the club app's admin log
+KITE_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "kite_notams.json")
 CALL = re.compile(r"\nnotam\((.*?)\);(?=\n)", re.S)
 WHEN = re.compile(r"(\d{1,2} \w{3} \d{4} \d{2}:\d{2}) GMT")
 
@@ -51,6 +53,16 @@ def parse(html):
     return out
 
 
+def _save_kite(items, now, ok):
+    """All kite NOTAMs on the map now. ok=False means the read failed: the app must not
+    take an empty list as 'everything was withdrawn'."""
+    try:
+        with open(KITE_FILE, "w", encoding="utf-8") as f:
+            json.dump({"ok": ok, "at": now.isoformat(), "items": items}, f)
+    except Exception:
+        pass
+
+
 def pull(sites, now=None):
     """([{beach, km, ref, text, when, from, to}], meta). Never raises."""
     now = now or datetime.datetime.now(datetime.timezone.utc)
@@ -58,8 +70,10 @@ def pull(sites, now=None):
         with urllib.request.urlopen(urllib.request.Request(URL, headers=UA), timeout=60) as r:
             html = r.read().decode("utf-8", "replace")
     except Exception as e:
+        _save_kite([], now, False)
         return [], {"error": "%s: %s" % (type(e).__name__, e)}
     allnot = parse(html)
+    _save_kite([n for n in allnot if "/QWCL" in n["q"]], now, bool(allnot))
     stamp = re.search(r"extracted at\s*([^<\n]+)", html)
     mine = []
     for n in allnot:
