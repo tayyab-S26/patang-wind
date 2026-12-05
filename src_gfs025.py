@@ -22,7 +22,7 @@ from zoneinfo import ZoneInfo
 
 UA = {"User-Agent": "patang-wind-planner/1.0 (hobby; github pages)"}
 LON = ZoneInfo("Europe/London")
-BOX = {"toplat": 53, "bottomlat": 50, "leftlon": -3, "rightlon": 2}   # all eight beaches
+BOX = {"toplat": 53, "bottomlat": 50, "leftlon": -5, "rightlon": 2}   # every beach, Rhossili (-4.3) to Deal (1.4)
 BASE = "https://nomads.ncep.noaa.gov/cgi-bin/"
 MS_MPH = 2.236936
 
