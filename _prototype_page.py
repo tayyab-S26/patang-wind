@@ -245,8 +245,10 @@ var bday=null;D.sites.forEach(function(s){if(s.n===b.s)s.d.forEach(function(d){i
 var bxc=bday&&bday.xc?bday.xc.hours:0,bmet=bday&&bday.met?bday.met.hours:0;
 var hverd=(b.v==='go'?'Go on ':b.v==='wet'?'Wet on ':'Maybe ')+(FULLD[b.wd]||b.wd);
 var hwhy=b.v==='go'?'Both apps call a full day.':b.v==='wet'?'Both apps like the wind, but it rains.':'Only '+((bday&&which(bday)[0])==='Met'?'the Met Office calls':'XCWeather calls')+' a full day.';
-function meter(lbl,h){return '<div class="hm"><span>'+lbl+'</span><span class="trk"><i style="width:'+Math.min(100,Math.round(h/13*100))+'%"></i><u></u></span><b>'+h+' h</b></div>';}
-html+='<div class="heads"><div class="hero '+(b.v==='go'?'v-hi':'v-mid')+'"><div><div class="hverd">'+hverd+'</div><div class="hsite">'+b.s+', '+b.dd.split(' ')[0]+' '+(FULLM[b.dd.split(' ')[1]]||'')+'</div><div class="hmeta">'+b.mph+' mph gusting '+b.gust+', from the '+b.frm+' and out to sea. '+hwhy+'</div></div><div class="hmeters">'+meter('XCWeather',bxc)+meter('Met Office',bmet)+'<div class="hmk">Good hours between 8am and 8pm. The mark is 9, a full day.</div></div><svg class="kite" viewBox="0 0 104 150" aria-hidden="true"><path d="M52 62 C40 96 60 118 30 150" fill="none" stroke="#ffffff" stroke-opacity=".55" stroke-width="1.2"/><path d="M52 4 L52 54 L12 54 Z" fill="#e0245e"/><path d="M52 4 L92 54 L52 54 Z" fill="#f5a300"/><path d="M12 54 L52 54 L52 112 Z" fill="#f5a300"/><path d="M92 54 L52 54 L52 112 Z" fill="#e0245e"/><path d="M52 4 L52 112" stroke="#0f1b3d" stroke-opacity=".5" stroke-width="1.4"/><path d="M12 54 Q52 34 92 54" fill="none" stroke="#0f1b3d" stroke-opacity=".5" stroke-width="1.4"/><path d="M52 112 L44 128 L60 128 Z" fill="#12a150"/></svg></div>';
+function wn(d){var w=(d&&d.win)||[8,20,9];return {a:w[0],b:w[1],n:w[1]-w[0]+1,need:w[2]||9};}
+var BW=wn(bday);
+function meter(lbl,h){return '<div class="hm"><span>'+lbl+'</span><span class="trk"><i style="width:'+Math.min(100,Math.round(h/BW.n*100))+'%"></i><u style="left:'+Math.round(BW.need/BW.n*100)+'%"></u></span><b>'+h+' h</b></div>';}
+html+='<div class="heads"><div class="hero '+(b.v==='go'?'v-hi':'v-mid')+'"><div><div class="hverd">'+hverd+'</div><div class="hsite">'+b.s+', '+b.dd.split(' ')[0]+' '+(FULLM[b.dd.split(' ')[1]]||'')+'</div><div class="hmeta">'+b.mph+' mph gusting '+b.gust+', from the '+b.frm+' and out to sea. '+hwhy+'</div></div><div class="hmeters">'+meter('XCWeather',bxc)+meter('Met Office',bmet)+'<div class="hmk">Good hours of the '+BW.n+' daylight game hours ('+BW.a+'am to 15 min before sunset). The mark is '+BW.need+', a full day.</div></div><svg class="kite" viewBox="0 0 104 150" aria-hidden="true"><path d="M52 62 C40 96 60 118 30 150" fill="none" stroke="#ffffff" stroke-opacity=".55" stroke-width="1.2"/><path d="M52 4 L52 54 L12 54 Z" fill="#e0245e"/><path d="M52 4 L92 54 L52 54 Z" fill="#f5a300"/><path d="M12 54 L52 54 L52 112 Z" fill="#f5a300"/><path d="M92 54 L52 54 L52 112 Z" fill="#e0245e"/><path d="M52 4 L52 112" stroke="#0f1b3d" stroke-opacity=".5" stroke-width="1.4"/><path d="M12 54 Q52 34 92 54" fill="none" stroke="#0f1b3d" stroke-opacity=".5" stroke-width="1.4"/><path d="M52 112 L44 128 L60 128 Z" fill="#12a150"/></svg></div>';
 function dIso(d){var y=new Date().getFullYear(),m={Jan:1,Feb:2,Mar:3,Apr:4,May:5,Jun:6,Jul:7,Aug:8,Sep:9,Oct:10,Nov:11,Dec:12}[d.dd.split(' ')[1]],dd=+d.dd.split(' ')[0];if(new Date().getMonth()===11&&m===1)y++;return y+'-'+(m<10?'0':'')+m+'-'+(dd<10?'0':'')+dd;}
 var NT=(D.notam&&D.notam.items)||[],NM=(D.notam&&D.notam.meta)||{};
 function ntDate(iso){var d=new Date(iso);return d.toLocaleString('en-GB',{weekday:'short',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit',timeZone:'Europe/London'});}
@@ -264,7 +266,7 @@ html+='<div class="wk">'+(WK.days.length?WK.days.map(function(d){
   return '<div class="wkd"><div class="wkh"><b>'+d.name+'</b><span class="wkap'+(d.apply_in<0?' late':'')+'">'+ap+'</span></div>'
     +'<div class="wkv '+wkCls(best.p)+'">'+(top.length?wkWord(best.p)+' at '+best.b:'No beach has a real chance')+'</div>'
     +top.map(function(r){return '<div class="wkr" title="'+Object.keys(r.by).map(function(k){return k+' '+r.by[k]+'%';}).join(', ')+'"><span class="wkn">'+r.b+'</span><span class="wkt"><i class="'+wkCls(r.p)+'" style="width:'+Math.max(2,r.p)+'%"></i></span><b>'+r.p+'%</b><span class="wks">centres '+r.lo+' to '+r.hi+'%, 6 hours+ '+r.p6+'%</span></div>';}).join('')
-    +'</div>';}).join('')+'<div class="wkf">Odds of a full offshore day (9+ good hours) from 140 runs of four weather centres. "Centres" is how far they disagree; "6 hours+" is the odds of a shorter session. The CAA needs the NOTAM request 2 working days ahead (14 days if you have no kite permission yet)'+(WK.asof?', worked out '+new Date(WK.asof).toLocaleString('en-GB',{weekday:'short',hour:'2-digit',minute:'2-digit',timeZone:'Europe/London'}):'')+'.'+(WK.error?' The latest update failed, so these are the previous figures.':'')+'</div>'
+    +'</div>';}).join('')+'<div class="wkf">Odds of a full offshore day (most of the daylight hours) from 140 runs of four weather centres. "Centres" is how far they disagree; "6 hours+" is the odds of a shorter session. The CAA needs the NOTAM request 2 working days ahead (14 days if you have no kite permission yet)'+(WK.asof?', worked out '+new Date(WK.asof).toLocaleString('en-GB',{weekday:'short',hour:'2-digit',minute:'2-digit',timeZone:'Europe/London'}):'')+'.'+(WK.error?' The latest update failed, so these are the previous figures.':'')+'</div>'
   :'<div class="wkf">Weekend odds could not be worked out this time'+(WK.error?' ('+WK.error+')':'')+'.</div>')+'</div>';
 html+='<details><summary>How to read this</summary>'
 +'<p><b>GO (green)</b> means the two apps you check on the day — <b>XCWeather</b> and the <b>Met Office</b> — <b>both</b> forecast a full offshore day. <b>maybe (amber)</b> means they split: one says go, one says no — the cell shows which one. Grey means neither.</p>'
@@ -276,7 +278,7 @@ html+='<div class="cols"><div class="colL"><div class="board"><div class="dayhea
 D.sites.forEach(function(s,i){
   var firm=s.d.filter(function(d){return d.ld>=0&&d.ld<=MAXLD;}),cells="",pd={};
   siteNt(s.n).forEach(function(n){var x=ntDays(n);for(var k in x)pd[k]=1;});
-  firm.forEach(function(d){var k=vcls(d.v);var xh=d.xc?d.xc.hours:0,mh=d.met?d.met.hours:0,lab=d.v==='no'?'':cellTxt(d).replace('?','');cells+='<div class="dc v-'+k+(d.ld>7?' out':'')+(pd[dIso(d)]?' perm':'')+'" onclick="pwOpen(event,'+i+','+d.ld+')" title="'+d.wd+' '+d.dd+': XCWeather '+xh+' good hours, Met Office '+mh+'">'+'<span class="lab">'+lab+'</span><span class="bars"><i class="'+(xh>=9?'f':'')+'" style="height:'+Math.round(xh/13*100)+'%"></i><i class="'+(mh>=9?'f':'')+'" style="height:'+Math.round(mh/13*100)+'%"></i></span></div>';});
+  firm.forEach(function(d){var k=vcls(d.v);var xh=d.xc?d.xc.hours:0,mh=d.met?d.met.hours:0,W=wn(d),lab=d.v==='no'?'':cellTxt(d).replace('?','');cells+='<div class="dc v-'+k+(d.ld>7?' out':'')+(pd[dIso(d)]?' perm':'')+'" onclick="pwOpen(event,'+i+','+d.ld+')" title="'+d.wd+' '+d.dd+': XCWeather '+xh+' good hours, Met Office '+mh+'">'+'<span class="lab">'+lab+'</span><span class="bars"><i class="'+(xh>=W.need?'f':'')+'" style="height:'+Math.min(100,Math.round(xh/W.n*100))+'%"></i><i class="'+(mh>=W.need?'f':'')+'" style="height:'+Math.min(100,Math.round(mh/W.n*100))+'%"></i></span></div>';});
   html+='<div class="card" id="card'+i+'"><div class="chead" onclick="pwTog('+i+')"><div><div class="cname">'+s.n+(siteNt(s.n).length?'<span class="nbadge">NOTAM</span>':'')+'</div><span class="csea">faces '+s.fc+'</span></div><div class="strip7">'+cells+'</div><span class="chev"></span></div><div class="panel" id="panel'+i+'"></div></div>';
 });
 html+='</div></div><div class="colR" id="side"></div></div>';
@@ -295,7 +297,7 @@ function winBlock(s,day){
   var rows="",gh=[],DET=(SRC==='met'?day.detm:day.det);
   (DET||[]).forEach(function(r){
     var h=r[0],w=r[1],g=r[2],dr=r[3],tp=r[4],rn=r[5],wc=r[6],gd=goodHr(s,w,g,dr);
-    var inw=h>=D.th.hour_start&&h<=D.th.hour_end;
+    var W=day.win||[D.th.hour_start,D.th.hour_end],inw=h>=W[0]&&h<=W[1];
     if(gd&&inw)gh.push(h);
     rows+='<tr class="'+(gd?'gd':'')+(inw?'':' off')+'"><td class="tm">'+(h<10?'0'+h:h)+':00</td>'
       +'<td class="ar"><span style="transform:rotate('+((dr+180)%360)+'deg)">↑</span></td>'
@@ -306,7 +308,7 @@ function winBlock(s,day){
       +'<td class="rn'+(rn>0?' wetc':'')+'">'+(rn>0?rn:'0')+' mm</td><td class="ic">'+wIcon(wc)+'</td></tr>';
   });
   var tog='<span class="srcsw"><button class="'+(SRC==='xc'?'on':'')+'" onclick="pwSrc(\'xc\')">XCWeather</button><button class="'+(SRC==='met'?'on':'')+'" onclick="pwSrc(\'met\')">Met Office</button></span>';
-  var tbl=!DET?'<div class="xcw"><div class="xcday">'+day.wd+' '+day.dd+tog+'</div></div><div class="muted" style="margin:8px 0">No '+(SRC==='met'?'Met Office':'XCWeather')+' hour-by-hour numbers for this day.</div>':'<div class="xcw"><div class="xcday">'+day.wd+' '+day.dd+' <small>BST</small>'+tog+'</div><table>'+rows+'</table></div><div class="xckey">Green bar on the time = a good hour (11–18 mph, gust up to 26, blowing offshore). Darker grey times are outside 8am–8pm, shown but not counted in the verdict. Arrow shows where the wind is going.</div>';
+  var tbl=!DET?'<div class="xcw"><div class="xcday">'+day.wd+' '+day.dd+tog+'</div></div><div class="muted" style="margin:8px 0">No '+(SRC==='met'?'Met Office':'XCWeather')+' hour-by-hour numbers for this day.</div>':'<div class="xcw"><div class="xcday">'+day.wd+' '+day.dd+' <small>BST</small>'+tog+'</div><table>'+rows+'</table></div><div class="xckey">Green bar on the time = a good hour (11–18 mph, gust up to 26, blowing offshore). Darker grey times are outside the game hours (8am to 15 min before sunset), shown but not counted in the verdict. Arrow shows where the wind is going.</div>';
   var pk=day.pk||{},sum;
   var rt=rainTxt(day),rsuf=rt?' · <b'+(day.v==='wet'?' style="color:#9a6b12"':'')+'>'+rt+'</b>':'';
   if(!DET){sum='';}
@@ -394,7 +396,7 @@ head = ('<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">'
         '<p class="foot">Each day is judged on the two apps you check, using the numbers they show: the '
         '<b>XCWeather</b> column is NOAA&#39;s GFS model on the same 0.25&deg; grid XCWeather draws from, and the '
         '<b>Met Office</b> column is the Met Office&#39;s own blended site forecast (their open data). GREEN only when both '
-        'agree it&#39;s a full offshore day (9+ hrs of 8am&ndash;8pm); amber when they split. The hourly table shows '
+        'agree it&#39;s a full offshore day (most of the daylight hours, 8am to 15 min before sunset); amber when they split. The hourly table shows '
         'either app&#39;s numbers (switch above it) from 5am to 9pm; only 8am&ndash;8pm counts. An agreed day still '
         'drops to <b>&#9748; wet</b> when either forecasts ' + str(data["th"]["wet_mm"]) + 'mm+ of rain for '
         + str(data["th"]["wet_hours"]) + '+ of the flying hours (rain still comes via <a href="https://open-meteo.com">Open-Meteo</a>). '

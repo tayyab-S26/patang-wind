@@ -11,6 +11,7 @@ Writes a static page to docs/ that GitHub Pages serves. Runs from a GitHub Actio
 """
 import urllib.request, json, datetime, re, math, os, html, time
 import truesrc
+import daylight
 from collections import defaultdict
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
@@ -24,6 +25,12 @@ ALLMODELS = DECIDE + WATCH
 MODEL_LABEL = {"gfs_seamless": "XC (GFS)", "ukmo_seamless": "Met Office",
                "ecmwf_ifs025": "ECMWF", "icon_seamless": "ICON", "gem_global": "GEM"}
 SITES = CFG["sites"]
+SITE_LL = {s["name"]: (s["lat"], s["lon"]) for s in SITES}
+
+
+def win(date, site=None):
+    """Daylight game window for this beach and day: (start_hour, end_hour, hours_needed)."""
+    return daylight.window(date, *SITE_LL.get(site, (51.0, 0.5)))
 # What club members felt after each game (club_learn.py): per beach, how many mph the felt wind
 # ran above (+) or below (-) the forecast. Only beaches with enough reports that it really
 # improves the call are listed, so an empty file changes nothing.
@@ -220,7 +227,7 @@ def rain_pull(lat, lon):
     return per
 
 
-def wet_read(rainper, date):
+def wet_read(rainper, date, site=None):
     """Is this day wet enough to spoil a full day out?
 
     A 'wet hour' is one carrying at least wet_mm of rain inside the flying
@@ -235,7 +242,8 @@ def wet_read(rainper, date):
         hours = rainper.get(m, {}).get(date)
         if hours is None:
             continue
-        hrs = sorted(h for h, mm in hours if mm >= TH["wet_mm"])
+        a, b, _ = win(date, site)
+        hrs = sorted(h for h, mm in hours if mm >= TH["wet_mm"] and a <= h <= b)
         by[m] = len(hrs)
         if len(hrs) >= TH["wet_hours"]:
             span.append((hrs[0], hrs[-1]))
@@ -263,8 +271,9 @@ def day_read(byday, date, face, site=None):
     hours it gives inside the flying window, whether that clears full_day_hours,
     the good-hours span, and a representative peak (median wind/gust/dir)."""
     good_hours, rows = [], []
+    a, b, need = win(date, site)
     for hr, m, g, dd in sorted(byday.get(date, [])):
-        if good(m, g, dd, face, site):
+        if a <= hr <= b and good(m, g, dd, face, site):
             good_hours.append(hr)
             rows.append((m, g, dd))
     n = len(good_hours)
@@ -277,7 +286,7 @@ def day_read(byday, date, face, site=None):
         ys = sum(math.sin(math.radians(d)) for d in dirs)
         peak = {"hour": good_hours[len(good_hours) // 2], "mph": round(ms[len(ms) // 2]),
                 "gust": round(gs[len(gs) // 2]), "from": comp(math.degrees(math.atan2(ys, xs)) % 360)}
-    return {"hours": n, "go": n >= TH["full_day_hours"],
+    return {"hours": n, "go": n >= need, "need": need, "win": [a, b],
             "span": [good_hours[0], good_hours[-1]] if good_hours else None, "peak": peak}
 
 
@@ -295,7 +304,7 @@ def verdict_of(reads):
 def day_record(per, dt, face, today, rainper=None, site=None):
     reads = {m: day_read(per.get(m, {}), dt, face, site) for m in ALLMODELS if m in per}
     v = verdict_of(reads)
-    wet = wet_read(rainper or {}, dt)
+    wet = wet_read(rainper or {}, dt, site)
     # Rain only ever takes a day DOWN, and only from GO — an amber day is already
     # a judgement call, and a grey day has no window to spoil.
     if v == "go" and wet["wet"]:
@@ -317,6 +326,7 @@ def day_record(per, dt, face, today, rainper=None, site=None):
     return {"date": dt, "wd": wd.strftime("%a"), "dd": wd.strftime("%-d %b"),
             "lead": (wd - today).days, "verdict": v, "peak": peak, "wet": wet,
             "models": {m: {"hours": reads[m]["hours"], "go": reads[m]["go"]} for m in reads},
+            "win": list(win(dt, site)),
             "agree": len({reads[m]["go"] for m in DECIDE if m in reads}) == 1}
 
 
@@ -421,7 +431,7 @@ def render(out):
         f'{html.escape(o["site"])} {VWORD[o["verdict"]]}</div>'
         for o in out["outlook"])
     crit = (f'{th["mean_min"]}–{th["mean_max"]} mph &middot; gust &le;{th["gust_max"]} '
-            f'&middot; offshore &middot; {th["full_day_hours"]}+ hrs of {th["hour_start"]:02d}:00–{th["hour_end"]:02d}:00 '
+            f'&middot; offshore &middot; most of the daylight hours (8am to 15 min before sunset; 6 of 8 in winter, 9 of 13 in summer) '
             f'&middot; <b>XC + Met Office must agree</b> &middot; and not raining')
     return PAGE.format(generated=out["generated"], crit=crit, hero=hero, head=head,
                        rows="".join(rows), outlook=outlook,
@@ -529,7 +539,7 @@ tbody tr+tr td,tbody tr+tr th{{border-top:1px solid var(--line)}}
 <div class="outlook">{outlook}</div>
 <p class="foot">Each day is judged on the two apps you check, using the numbers they show: <b>XCWeather</b>
 (NOAA&#39;s GFS on XCWeather&#39;s own 0.25&deg; grid) and the <b>Met Office</b> (its own blended site forecast). GREEN only when
-<b>both</b> agree it's a full offshore day (9+ hrs of 8am–8pm); amber when they split. A day they
+<b>both</b> agree it's a full offshore day (most of the daylight game hours, 8am to 15 min before sunset); amber when they split. A day they
 agree on still drops to <b>&#9748; wet</b> if either forecasts {wet_mm}mm+ of rain for {wet_hours}+ of
 the flying hours — the wind call stands, it's just not a day to drive to. Rain comes via Open-Meteo; past ~day 8 it
 is GFS only. ECMWF rides

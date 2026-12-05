@@ -12,10 +12,11 @@ odds for a beach-day = the average of the four centres' shares (each centre one
 vote, so the 51-run one does not drown the 18-run one); lo / hi = the most
 pessimistic and most optimistic centre, which is how far they disagree.
 
-Same rule as the board: 9+ good hours of 8am-8pm, good = 11-18 mph, gust <= 26,
+Same rule as the board: most of the daylight game hours (daylight.py), good = 11-18 mph, gust <= 26,
 offshore for that beach. `p6` is the softer question: 6+ good hours.
 """
 import datetime, json, os, re, time, urllib.request
+import daylight
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 CFG = json.load(open(os.path.join(ROOT, "config.json")))
@@ -58,7 +59,8 @@ def beach(site, dates):
             mem.setdefault((m.group(3), m.group(2) or "00"), {})[m.group(1)] = v
     out = {}
     for d in dates:
-        idx = [i for i, t in enumerate(times) if t[:10] == d and TH["hour_start"] <= int(t[11:13]) <= TH["hour_end"]]
+        wa, wb, need = daylight.window(d, site["lat"], site["lon"])
+        idx = [i for i, t in enumerate(times) if t[:10] == d and wa <= int(t[11:13]) <= wb]
         by, by6, n = {}, {}, 0
         for model in MODELS:
             full = six = cnt = 0
@@ -78,9 +80,9 @@ def beach(site, dates):
                     if (TH["mean_min"] <= w <= TH["mean_max"] and (g is None or g <= TH["gust_max"])
                             and angd((dr + 180) % 360, site["face_deg"]) <= TH["offshore_arc"]):
                         good += 1
-                if have >= 10:
+                if idx and have >= len(idx) - 2:
                     cnt += 1
-                    full += good >= TH["full_day_hours"]
+                    full += good >= need
                     six += good >= 6
             if cnt >= 5:
                 by[MODELS[model]] = round(100 * full / cnt)

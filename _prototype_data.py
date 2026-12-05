@@ -129,7 +129,8 @@ def main():
                    "wet": {"w": w["wet"], "h": w["hours"], "sp": w["span"]},
                    "xc": m.get("gfs_seamless", {"hours": 0, "go": False}),
                    "met": m.get("ukmo_seamless", {"hours": 0, "go": False}),
-                   "ec": m.get("ecmwf_ifs025", {"hours": 0, "go": False})}
+                   "ec": m.get("ecmwf_ifs025", {"hours": 0, "go": False}),
+                   "win": rec["win"]}
             if 0 <= rec["lead"] <= (B.TH["outlook_days"] - 1 if B.truesrc.enabled() else B.TH["firm_days"]):
                 row["det"] = detmap.get(dt)
                 if metmap.get(dt):

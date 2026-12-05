@@ -144,8 +144,22 @@ const okMembers = async (db) =>
   (await db.prepare("SELECT id FROM members WHERE status = 'ok'").all()).results.map((r) => r.id);
 
 // ---------- games ----------
-function slotsFor(g) {   // 2-hour survey slots inside the game window (UK time), 8am to 8pm
-  let a = 8, b = 20;
+// Last whole UK hour a game can run to: 15 min before sunset, never past 8pm (Tayyab 5 Dec 2026:
+// "practically we can do game 8am till 3:45" in winter). NOAA formula at 51N 0.5E, same as daylight.py.
+function gameEndHour(date) {
+  const d = new Date(date + "T12:00:00Z"), y0 = Date.UTC(d.getUTCFullYear(), 0, 1);
+  const n = Math.floor((d - y0) / 864e5) + 1, g = 2 * Math.PI / 365 * (n - 1);
+  const eq = 229.18 * (0.000075 + 0.001868 * Math.cos(g) - 0.032077 * Math.sin(g) - 0.014615 * Math.cos(2 * g) - 0.040849 * Math.sin(2 * g));
+  const dec = 0.006918 - 0.399912 * Math.cos(g) + 0.070257 * Math.sin(g) - 0.006758 * Math.cos(2 * g) + 0.000907 * Math.sin(2 * g) - 0.002697 * Math.cos(3 * g) + 0.00148 * Math.sin(3 * g);
+  const la = 51 * Math.PI / 180, cosh = Math.cos(90.833 * Math.PI / 180) / (Math.cos(la) * Math.cos(dec)) - Math.tan(la) * Math.tan(dec);
+  const ha = Math.acos(Math.max(-1, Math.min(1, cosh))) * 180 / Math.PI;
+  const setUtc = (720 - 4 * (0.5 - ha) - eq) / 60;
+  const off = uk(d).hour - d.getUTCHours();          // 0 in winter, 1 in summer
+  return Math.min(20, Math.floor(setUtc + off - 0.25));
+}
+
+function slotsFor(g) {   // 2-hour survey slots inside the game window (UK time), 8am to 15 min before sunset
+  let a = 8, b = g.date ? Math.min(20, gameEndHour(g.date) + 1) : 20;
   if (g.start) a = Math.max(8, uk(new Date(g.start)).hour);
   if (g.end) b = Math.min(20, uk(new Date(g.end)).hour + 1);
   a -= a % 2;
