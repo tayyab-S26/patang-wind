@@ -129,6 +129,8 @@ open("site/_headers", "w", encoding="utf-8").write(
 open("site/index.html", "w", encoding="utf-8").write(pwa(w))
 open("site/beaches.html", "w", encoding="utf-8").write(pwa(b))
 open("site/club.html", "w", encoding="utf-8").write(pwa(club))
+# UKFA Articles + Safety Code that members agree to in the club app (served at /rules)
+shutil.copy("ukfa_rules.html", "site/rules.html")
 
 # ---- the club app's server part and its data ----
 # Pages Functions live in ./functions next to where wrangler runs; /api/* goes to club_api.js.

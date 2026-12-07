@@ -55,6 +55,10 @@ th{color:var(--soft);font-weight:600;border-top:0}
 .hide{display:none}
 @media (max-width:420px){.brand{font-size:15px;line-height:1.15}nav a{padding:6px 8px;font-size:14px}.bar{gap:2px}}
 a{color:var(--blue)}
+.tick{display:flex;gap:10px;align-items:flex-start;font-weight:400;font-size:15px;margin:10px 0}
+.tick input{width:22px;height:22px;flex:none;margin:1px 0 0}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:0 10px}@media (max-width:420px){.two{grid-template-columns:1fr}}
+.pill.member{background:#dff5e8;color:#0b6b35}.pill.paid{background:#e3edfb;color:#1f4f99}.pill.applied{background:#fff3d6;color:#8a5a00}
 </style>
 </head>
 <body>
@@ -71,6 +75,16 @@ const AREAS = ["Birmingham", "Dudley", "Derby", "Northampton", "Luton", "East Lo
 const WORDS = { none: "No wind", light: "Too light", good: "Good", strong: "Too strong", gusty: "Too gusty", onshore: "Onshore / cross" };
 const RAIN = { dry: "Dry", light: "Some rain, still flew", stopped: "Rain stopped us" };
 let ME = null, ADMIN = null, BRAIN = null, DRAFT = {}, NOTAMS = null, NVIEW = "site";
+let MS = null, MSOPEN = false, MSDRAFT = null;
+const YEARS = ["Under 1 year", "1 to 5 years", "5 to 10 years", "Over 10 years"];
+const TICKS = [
+  ["age", "I am 18 or over."],
+  ["articles", 'I have read and agree to the UKFA <a href="/rules#articles" target="_blank">Articles</a> and <a href="/rules#safety" target="_blank">Safety Code</a>.'],
+  ["guarantee", "I agree to become a member of UK Kite Flying Association Limited. If it is ever wound up while I am a member, or within a year after I leave, I will pay up to £1 towards its debts."],
+  ["risk", "I take part at my own risk and will follow the Safety Lead on the day."],
+  ["line", "I will collect all my line and broken kites before I leave the beach."],
+  ["data", "UKFA may keep my details to run the club and its register of members, as the law requires. My contact and emergency details are deleted when I leave."],
+];
 
 async function api(path, data) {
   const r = await fetch("/api/" + path, data === undefined ? { credentials: "same-origin" } : {
@@ -87,6 +101,7 @@ const hh = (h) => (h % 12 || 12) + (h < 12 ? "am" : "pm");
 async function load() {
   try { ME = await api("me"); } catch (e) { $("#app").innerHTML = `<div class="card"><p>${esc(e.message)}</p></div>`; return; }
   try { BRAIN = await (await fetch("/brain.json", { cache: "no-store" })).json(); } catch (e) { BRAIN = null; }
+  if (ME.member && ME.member.status !== "blocked") { try { MS = await api("membership"); } catch (e) { MS = null; } }
   if (ME.member && ME.member.admin_here) { try { ADMIN = await api("admin"); } catch (e) { ADMIN = null; } }
   render();
 }
@@ -95,10 +110,10 @@ function render() {
   const m = ME.member;
   let h = "";
   if (!m) h = joinCard();
-  else if (m.status === "pending") h = `<div class="card"><h1>Hi ${esc(m.name)}</h1><p>You're on the list. An admin will approve you soon, then this page opens up.</p><p class="muted">You'll get a notification when you're in, if you turn them on below.</p></div>` + notifyCard();
+  else if (m.status === "pending") h = `<div class="card"><h1>Hi ${esc(m.name)}</h1><p>You're on the list. Fill in the UKFA membership form below. Once the committee admits you, this page opens up.</p><p class="muted">You'll get a notification when you're in, if you turn them on below.</p></div>` + membershipCard() + notifyCard();
   else if (m.status === "blocked") h = `<div class="card"><h1>Not active</h1><p>This account isn't active. Speak to the club.</p></div>`;
   else h = `<div class="card"><h1>Hi ${esc(m.name)}</h1><p class="muted">Game days come in by themselves when our permission is published. After each game we ask how the wind really was, and that teaches the forecast.</p></div>`
-      + notifyCard() + gamesCard() + statsCard() + brainCard() + (m.admin_here ? adminCard() : m.admin ? `<div class="card"><h2>Admin</h2><p class="muted">Admin tools on this phone are waiting for approval from your other phone (Admin → Devices).</p></div>` : "")
+      + membershipCard() + notifyCard() + gamesCard() + statsCard() + brainCard() + (m.admin_here ? adminCard() : m.admin ? `<div class="card"><h2>Admin</h2><p class="muted">Admin tools on this phone are waiting for approval from your other phone (Admin → Devices).</p></div>` : "")
       + `<p class="muted" style="text-align:center"><a href="#" id="logout">Sign out on this phone</a></p>`;
   $("#app").innerHTML = h;
   wire();
@@ -107,13 +122,83 @@ function render() {
 }
 
 function joinCard() {
-  return `<div class="card"><h1>Join the club app</h1>
-  <p>For Birmingham Kite Club members only. An admin approves every new member.</p>
+  return `<div class="card"><h1>Join UKFA</h1>
+  <p>The app for UK Kite Flying Association members. Start with your name and number, then fill in the short membership form. The committee approves every new member.</p>
   <label for="jn">Your name</label><input id="jn" autocomplete="name" maxlength="40">
   <label for="jp">Mobile number</label><input id="jp" type="tel" autocomplete="tel" placeholder="07…">
   <label for="ja">Where you drive from</label><select id="ja">${AREAS.map((a) => `<option>${a}</option>`).join("")}</select>
   <p class="muted" style="margin-top:10px">Already joined on another phone? Use the same mobile number.</p>
   <div class="row"><button id="join">Join</button></div><div class="err" id="jerr"></div></div>`;
+}
+
+// ---- UKFA membership: the form (ticks + typed name, no paper signature) and where the member stands ----
+const ukDate = (iso) => iso ? new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "Europe/London" }) : "";
+function feeText() {
+  const f = (MS && MS.fee) || {};
+  return f.amount ? `The yearly fee is <b>${esc(f.amount)}</b>.${f.how ? " " + esc(f.how) : ""} Use the reference <b>${esc(MS.pay_ref)}</b>.`
+    : `The committee will tell you the fee and how to pay. Your payment reference is <b>${esc(MS.pay_ref)}</b>.`;
+}
+function membershipCard() {
+  if (!MS) return "";
+  const st = MS.state, r = MS.record || {};
+  if (MSOPEN) return membershipForm();
+  let h = `<div class="card" id="ukfa"><h2>UKFA membership</h2>`;
+  if (st === "none" || st === "left") {
+    h += st === "left" ? `<p>You left UKFA on ${esc(ukDate(r.left_at))}. You can apply again at any time.</p>`
+      : `<p>Become a member of the UK Kite Flying Association. It takes about two minutes. No paper and nothing to sign: you tick the boxes and type your name.</p>`;
+    return h + `<div class="row"><button id="msopen">Fill in the membership form</button></div></div>`;
+  }
+  if (st === "applied") h += `<p><span class="pill applied">Applied ${esc(ukDate(r.agreed_at))}</span></p><p>Thanks, your application is in. Next, pay the fee. ${feeText()}</p><p class="muted">The committee confirms your membership once the fee arrives.</p>`;
+  if (st === "paid") h += `<p><span class="pill paid">Fee received</span></p><p>Thanks. The committee will confirm your membership soon.</p>`;
+  if (st === "member") h += `<p><span class="pill member">Member no. ${esc(r.member_no)}</span> <span class="muted">since ${esc(ukDate(r.admitted_at))}</span></p>`;
+  if (MS.needs_reagree) h += `<div class="warn">The Articles or Safety Code have changed. Please read them and agree again.</div>`;
+  return h + `<div class="row"><button class="${MS.needs_reagree ? "" : "ghost "}small" id="msopen">${MS.needs_reagree ? "Read and agree again" : "Update my details"}</button></div></div>`;
+}
+function membershipForm() {
+  const r = MSDRAFT || (MSDRAFT = { ...(MS.record || {}), full_name: (MS.record || {}).full_name || "", agree: {} });
+  const v = (k) => esc(r[k] || "");
+  return `<div class="card" id="ukfa"><h2>UKFA membership form</h2>
+  <p class="muted">Your details go only to the UKFA committee. Name and address go on the register of members, which every company must keep.</p>
+  <label for="mf_full_name">Full name</label><input id="mf_full_name" autocomplete="name" maxlength="80" value="${v("full_name")}">
+  <label for="mf_email">Email</label><input id="mf_email" type="email" autocomplete="email" maxlength="120" value="${v("email")}">
+  <label for="mf_address">Home address</label><input id="mf_address" autocomplete="street-address" maxlength="200" placeholder="House number, street, town" value="${v("address")}">
+  <label for="mf_postcode">Postcode</label><input id="mf_postcode" autocomplete="postal-code" maxlength="10" style="max-width:180px" value="${v("postcode")}">
+  <p style="margin-top:16px"><b>Emergency contact</b> <span class="muted">Someone we can call if you're hurt on the beach.</span></p>
+  <div class="two"><div><label for="mf_em_name">Name</label><input id="mf_em_name" maxlength="60" value="${v("em_name")}"></div>
+  <div><label for="mf_em_rel">Relationship</label><input id="mf_em_rel" maxlength="30" placeholder="e.g. brother, wife" value="${v("em_rel")}"></div></div>
+  <label for="mf_em_phone">Their phone number</label><input id="mf_em_phone" type="tel" maxlength="16" value="${v("em_phone")}">
+  <p style="margin-top:16px"><b>Flying</b></p>
+  <label for="mf_years">How long have you flown kites?</label><select id="mf_years"><option value="">Choose…</option>${YEARS.map((y) => `<option${r.years === y ? " selected" : ""}>${y}</option>`).join("")}</select>
+  <label for="mf_safety_note">Anything the Safety Lead should know on the day? <span class="muted">(optional, e.g. a medical condition)</span></label><textarea id="mf_safety_note" maxlength="300">${v("safety_note")}</textarea>
+  <p style="margin-top:16px"><b>Agreement</b> <span class="muted">Tick every box.</span></p>
+  ${TICKS.map(([k, t]) => `<label class="tick"><input type="checkbox" id="mt_${k}"${r.agree[k] ? " checked" : ""}><span>${t}</span></label>`).join("")}
+  <p style="margin-top:16px"><b>Photos</b> <span class="muted">(your choice)</span></p>
+  <label class="tick"><input type="checkbox" id="mf_photo_ok"${r.photo_ok ? " checked" : ""}><span>UKFA may post photos and videos of me on its social media and website.</span></label>
+  <p class="muted" style="margin-top:14px">Tapping the button below is your signature. We record the date and time and the version you agreed to (${esc(MS.docs_version)}).</p>
+  <div class="row"><button id="mssend">I agree, join UKFA</button>${MS.state !== "none" && MS.state !== "left" ? ' <button class="ghost" id="msclose">Cancel</button>' : ""}</div><div class="err" id="mserr"></div></div>`;
+}
+function readMsForm() {
+  const r = MSDRAFT || (MSDRAFT = { agree: {} });
+  for (const k of ["full_name", "email", "address", "postcode", "em_name", "em_rel", "em_phone", "years", "safety_note"]) { const el = $("#mf_" + k); if (el) r[k] = el.value; }
+  const ph = $("#mf_photo_ok"); if (ph) r.photo_ok = ph.checked ? 1 : 0;
+  for (const [k] of TICKS) { const el = $("#mt_" + k); if (el) r.agree[k] = el.checked; }
+  return r;
+}
+function registerSection() {
+  const reg = ADMIN.register || [], fee = ADMIN.fee || {};
+  const n = (s) => reg.filter((r) => r.state === s).length;
+  let h = `<p style="margin-top:16px" id="register"><b>UKFA register</b> <span class="muted">${n("member")} member${n("member") === 1 ? "" : "s"} · ${n("applied") + n("paid")} waiting · ${n("left")} left</span></p>
+    <p class="muted">Fee shown to new members:</p><div class="row"><input id="fee_amount" placeholder="e.g. £30 a year" value="${esc(fee.amount || "")}" style="flex:1;min-width:120px">
+    <input id="fee_how" placeholder="How to pay, e.g. bank name, sort code, account" value="${esc(fee.how || "")}" style="flex:3;min-width:200px"><button class="ghost small" id="feesave">Save</button></div>`;
+  if (!reg.length) return h + `<p class="muted" style="margin-top:8px">No applications yet.</p>`;
+  h += `<table style="margin-top:8px"><tr><th>Name</th><th>Where</th><th></th></tr>${reg.map((r) => {
+    const tag = r.state === "member" ? `<span class="pill member">No. ${r.member_no}</span>` : r.state === "paid" ? '<span class="pill paid">paid</span>' : r.state === "applied" ? '<span class="pill applied">applied</span>' : '<span class="pill">left</span>';
+    const btn = r.state === "applied" ? `<button class="ghost small" data-ms="${r.id}" data-act="paid">Fee paid</button> <button class="small" data-ms="${r.id}" data-act="admit" data-unpaid="1">Admit</button>`
+      : r.state === "paid" ? `<button class="small" data-ms="${r.id}" data-act="admit">Admit</button> <button class="ghost small" data-ms="${r.id}" data-act="unpaid">Not paid</button>`
+      : r.state === "member" ? `<button class="ghost small" data-ms="${r.id}" data-act="left">Left</button>` : "";
+    return `<tr><td>${esc(r.full_name)}${tag}${r.current ? "" : '<span class="pill">old version</span>'}<br><span class="muted">${esc(r.pay_ref)} · applied ${esc(ukDate(r.applied_at))}${r.photo_ok ? "" : " · no photos"}</span></td><td>${esc(r.postcode || "")}<br><span class="muted">${esc(r.area || "")}</span></td><td style="text-align:right;white-space:nowrap">${btn}</td></tr>`;
+  }).join("")}</table><p style="margin-top:8px"><a href="/api/admin/register.csv">Download the register (opens in Excel)</a></p>`;
+  return h;
 }
 
 function notifyCard() {
@@ -209,6 +294,7 @@ function adminCard() {
   h += `<p style="margin-top:12px"><b>Members (${active.filter((m) => m.status === "ok").length})</b></p><table><tr><th>Name</th><th>Phones</th><th>Said going / flew / surveys</th><th></th></tr>${active.map((m) =>
     `<tr><td>${esc(m.name)}${m.admin ? '<span class="pill">admin</span>' : ""}${m.status === "blocked" ? '<span class="pill">refused</span>' : ""}<br><span class="muted">${esc(m.area || "")} · <a href="tel:${esc(m.phone)}">${esc(m.phone)}</a></span></td><td>${m.devices}</td><td>${m.said_going} / ${m.flew} / ${m.reports}</td>
      <td style="text-align:right;white-space:nowrap">${m.status === "ok" ? `<button class="ghost small" data-mem="${m.id}" data-adm="${m.admin ? 0 : 1}">${m.admin ? "Remove admin" : "Make admin"}</button> <button class="ghost small" data-mem="${m.id}" data-st="blocked">Remove</button>` : `<button class="ghost small" data-mem="${m.id}" data-st="ok">Allow back</button>`}</td></tr>`).join("")}</table>`;
+  h += registerSection();
   h += notamSection();
   return h + `<div class="err" id="aerr"></div></div>`;
 }
@@ -279,8 +365,24 @@ function wire() {
     ME = await api("report", { game: id, flew: d.flew, slots: d.slots, rain: d.rain || null, note: ($("#note" + id) || {}).value || "" });
     delete DRAFT[id]; render();
   }));
+  // UKFA membership form
+  on("#msopen", () => { MSOPEN = true; MSDRAFT = null; render(); const el = $("#ukfa"); if (el) el.scrollIntoView({ block: "start" }); });
+  on("#msclose", () => { MSOPEN = false; MSDRAFT = null; render(); });
+  document.querySelectorAll("#ukfa input, #ukfa select, #ukfa textarea").forEach((el) => el.addEventListener("input", readMsForm));
+  on("#mssend", (b) => busy(b, $("#mserr"), async () => {
+    const r = readMsForm();
+    MS = await api("membership", { ...r, agree: r.agree });
+    MSOPEN = false; MSDRAFT = null; render(); const el = $("#ukfa"); if (el) el.scrollIntoView({ block: "start" });
+  }));
   // admin
   const adm = async (path, data) => { ADMIN = await api(path, data); render(); };
+  on("#feesave", (b) => busy(b, $("#aerr"), async () => { await adm("admin/fee", { amount: $("#fee_amount").value, how: $("#fee_how").value }); $("#aerr").textContent = "Fee saved."; }));
+  on("[data-ms]", (b) => {
+    const act = b.dataset.act;
+    if (act === "admit" && b.dataset.unpaid && !confirm("The fee isn't marked as paid. Admit anyway?")) return;
+    if (act === "left" && !confirm("Mark as left? Their email, emergency contact and safety note are deleted. Name, address and dates stay on the register, as the law requires.")) return;
+    busy(b, $("#aerr"), async () => { await adm("admin/membership", { id: +b.dataset.ms, action: act }); if (act === "admit") { MS = await api("membership").catch(() => MS); render(); } });
+  });
   on("[data-mem]", (b) => busy(b, $("#aerr"), () => adm("admin/member", b.dataset.adm !== undefined ? { id: +b.dataset.mem, admin: +b.dataset.adm } : { id: +b.dataset.mem, status: b.dataset.st })));
   on("[data-dev]", (b) => busy(b, $("#aerr"), () => adm("admin/device", { id: b.dataset.dev, ok: +b.dataset.ok })));
   on("[data-del]", (b) => { if (confirm("Delete this game day and its reports?")) busy(b, $("#aerr"), () => adm("admin/game", { id: +b.dataset.del, delete: 1 })); });

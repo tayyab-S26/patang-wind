@@ -9,6 +9,11 @@ const CLUB_ARS = ["AR-2026-11172"];          // our CAA permission numbers: a NO
 const VERDICTS = ["none", "light", "good", "strong", "gusty", "onshore"];
 const RAINS = ["dry", "light", "stopped"];
 const COOKIE = "kc";
+// UK Kite Flying Association membership. Members agree on screen (ticks + typed name); no paper signature.
+// The version below is what each member agreed to; change it whenever the articles or Safety Code change.
+const ORG = "UK Kite Flying Association";
+const DOCS_VERSION = "UKFA Articles of Association and Safety Code, draft of 7 Dec 2026";
+const AGREE = ["age", "articles", "guarantee", "risk", "line", "data"];   // every one must be ticked
 
 const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS members (id INTEGER PRIMARY KEY, name TEXT, phone TEXT UNIQUE, area TEXT,
@@ -25,6 +30,12 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS inbox (id INTEGER PRIMARY KEY, member_id INTEGER, kind TEXT, game_id INTEGER,
      title TEXT, body TEXT, url TEXT, created TEXT)`,
   `CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT)`,
+  // the register of members (Companies Act: name, address, date admitted, date left). One row per app account.
+  // When someone leaves, contact and emergency details are wiped; name, address and dates stay as the law requires.
+  `CREATE TABLE IF NOT EXISTS membership (member_id INTEGER PRIMARY KEY, full_name TEXT, email TEXT, address TEXT,
+     postcode TEXT, em_name TEXT, em_rel TEXT, em_phone TEXT, years TEXT, safety_note TEXT, photo_ok INTEGER DEFAULT 0,
+     agreed TEXT, docs_version TEXT, agreed_at TEXT, applied_at TEXT, pay_ref TEXT, fee_paid_at TEXT, member_no INTEGER,
+     admitted_at TEXT, admitted_by TEXT, left_at TEXT, updated TEXT)`,
   // every kite NOTAM in the UK as we saw it (admin only). first_seen = when our 2-hourly read first had it;
   // gone_at = it left the map before its end time (withdrawn or replaced). source = where we first saw it
   // ('notaminfo' live read, or 'history' = our forecast page's git history, beaches nearby only); live = 1 once a live read has it.
@@ -389,7 +400,81 @@ async function adminView(db) {
     g.who_flew = (await db.prepare(`SELECT m.name FROM going x JOIN members m ON m.id = x.member_id
         WHERE x.game_id = ? AND x.flew = 1 ORDER BY m.name`).bind(g.id).all()).results.map((r) => r.name);
   }
-  return { members, waiting, games };
+  const register = (await registerRows(db)).map((r) => ({ id: r.member_id, full_name: r.full_name, app_name: r.app_name,
+    phone: r.phone, area: r.area, postcode: r.postcode, member_no: r.member_no, state: msState(r), pay_ref: r.pay_ref,
+    applied_at: r.applied_at, fee_paid_at: r.fee_paid_at, admitted_at: r.admitted_at, left_at: r.left_at, photo_ok: r.photo_ok,
+    current: r.docs_version === DOCS_VERSION }));
+  return { members, waiting, games, register, fee: await feeInfo(db) };
+}
+
+// ---------- UKFA membership ----------
+const payRef = (id) => "UKFA" + String(id).padStart(4, "0");
+async function feeInfo(db) {
+  try { return JSON.parse((await db.prepare("SELECT v FROM kv WHERE k = 'ukfa_fee'").first())?.v || "{}"); } catch (e) { return {}; }
+}
+function msState(r) {
+  if (!r) return "none";
+  if (r.left_at) return "left";
+  if (r.admitted_at) return "member";
+  return r.fee_paid_at ? "paid" : "applied";
+}
+async function membershipView(db, w) {
+  const r = await db.prepare("SELECT * FROM membership WHERE member_id = ?").bind(w.member.id).first();
+  return { org: ORG, docs_version: DOCS_VERSION, fee: await feeInfo(db), pay_ref: payRef(w.member.id),
+    state: msState(r), needs_reagree: !!(r && !r.left_at && r.docs_version !== DOCS_VERSION), record: r ? {
+      full_name: r.full_name, email: r.email, address: r.address, postcode: r.postcode, em_name: r.em_name, em_rel: r.em_rel,
+      em_phone: r.em_phone, years: r.years, safety_note: r.safety_note, photo_ok: r.photo_ok, agreed_at: r.agreed_at,
+      docs_version: r.docs_version, member_no: r.member_no, admitted_at: r.admitted_at, fee_paid_at: r.fee_paid_at, left_at: r.left_at,
+    } : null };
+}
+async function saveMembership(db, w, b) {
+  const f = {
+    full_name: clean(b.full_name, 80), email: clean(b.email, 120), address: clean(b.address, 200), postcode: clean(b.postcode, 10).toUpperCase(),
+    em_name: clean(b.em_name, 60), em_rel: clean(b.em_rel, 30), em_phone: digits(b.em_phone), years: clean(b.years, 20),
+    safety_note: clean(b.safety_note, 300), photo_ok: b.photo_ok ? 1 : 0,
+  };
+  if (f.full_name.split(/\s+/).length < 2) return "Please type your full name (first and last).";
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(f.email)) return "Please type your email.";
+  if (f.address.length < 5) return "Please type your home address.";
+  if (!/^[A-Z]{1,2}[0-9][A-Z0-9]? ?[0-9][A-Z]{2}$/.test(f.postcode)) return "Please type your postcode.";
+  if (f.em_name.length < 2 || f.em_phone.length < 10) return "Please give an emergency contact name and phone number.";
+  if (f.em_phone === w.member.phone) return "Your emergency contact needs a different number from yours.";
+  const ticks = b.agree || {};
+  if (AGREE.some((k) => !ticks[k])) return "Please tick every box in the agreement.";
+  const old = await db.prepare("SELECT * FROM membership WHERE member_id = ?").bind(w.member.id).first();
+  const now = nowIso();
+  if (!old || old.left_at) {
+    await db.prepare(`INSERT OR REPLACE INTO membership (member_id, full_name, email, address, postcode, em_name, em_rel, em_phone,
+        years, safety_note, photo_ok, agreed, docs_version, agreed_at, applied_at, pay_ref, updated) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+      .bind(w.member.id, f.full_name, f.email, f.address, f.postcode, f.em_name, f.em_rel, f.em_phone, f.years, f.safety_note,
+        f.photo_ok, AGREE.join(","), DOCS_VERSION, now, now, payRef(w.member.id), now).run();
+    const admins = (await db.prepare("SELECT id FROM members WHERE admin = 1 AND status = 'ok'").all()).results.map((r) => r.id);
+    await notify(db, admins, "admin", null, "New UKFA application", `${f.full_name} has applied to join UKFA.`, "/club#register");
+  } else {
+    const reagree = old.docs_version !== DOCS_VERSION;
+    await db.prepare(`UPDATE membership SET full_name = ?, email = ?, address = ?, postcode = ?, em_name = ?, em_rel = ?, em_phone = ?,
+        years = ?, safety_note = ?, photo_ok = ?, agreed = ?, docs_version = ?, agreed_at = ?, updated = ? WHERE member_id = ?`)
+      .bind(f.full_name, f.email, f.address, f.postcode, f.em_name, f.em_rel, f.em_phone, f.years, f.safety_note, f.photo_ok,
+        AGREE.join(","), DOCS_VERSION, reagree ? now : old.agreed_at, now, w.member.id).run();
+  }
+  return null;
+}
+async function registerRows(db) {
+  return (await db.prepare(`SELECT x.*, m.name AS app_name, m.phone, m.area, m.status AS app_status FROM membership x
+      JOIN members m ON m.id = x.member_id ORDER BY x.left_at IS NOT NULL, x.admitted_at IS NULL DESC, x.member_no, x.applied_at`).all()).results;
+}
+const ukStamp = (iso) => iso ? new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", day: "2-digit", month: "2-digit",
+  year: "numeric", hour: "2-digit", minute: "2-digit" }).format(new Date(iso)).replace(",", "") : "";
+function registerCsv(rows) {
+  const cell = (v) => { let s = v === null || v === undefined ? "" : String(v); if (/^[=+\-@]/.test(s)) s = "'" + s;
+    return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+  const head = ["Member no", "Full name", "Address", "Postcode", "Email", "Phone", "Emergency contact", "Relationship",
+    "Emergency phone", "Years flying", "Safety note", "Photos OK", "Applied", "Agreed to", "Agreed at", "Fee ref",
+    "Fee paid", "Admitted", "Admitted by", "Left"];
+  const lines = rows.map((r) => [r.member_no, r.full_name, r.address, r.postcode, r.email, r.phone, r.em_name, r.em_rel, r.em_phone,
+    r.years, r.safety_note, r.photo_ok ? "Yes" : "No", ukStamp(r.applied_at), r.docs_version, ukStamp(r.agreed_at), r.pay_ref,
+    ukStamp(r.fee_paid_at), ukStamp(r.admitted_at), r.admitted_by, ukStamp(r.left_at)].map(cell).join(","));
+  return "\ufeff" + [head.join(","), ...lines].join("\r\n") + "\r\n";
 }
 
 // ---------- router ----------
@@ -458,6 +543,16 @@ export async function onRequest(ctx) {
       return json({ made: nowIso(), slots, games }, 200, { "access-control-allow-origin": "*" });
     }
 
+    // ---- UKFA membership form: anyone signed in to the app (approved or still waiting) ----
+    if (route === "membership") {
+      if (!w.member || w.member.status === "blocked") return bad("Please join first.", 401);
+      if (method === "POST") {
+        const err = await saveMembership(db, w, await body(req));
+        if (err) return bad(err);
+      }
+      return json(await membershipView(db, w));
+    }
+
     // ---- members only from here ----
     if (!isMember(w)) return bad(w.member ? "Waiting for approval." : "Please join first.", 401);
 
@@ -513,6 +608,9 @@ export async function onRequest(ctx) {
     if (route.startsWith("admin")) {
       if (!isAdmin(w)) return bad("Admins only.", 403);
       if (route === "admin" && method === "GET") return json(await adminView(db));
+      if (route === "admin/register.csv" && method === "GET")
+        return new Response(registerCsv(await registerRows(db)), { headers: { "content-type": "text/csv; charset=utf-8",
+          "content-disposition": `attachment; filename="UKFA_register_${uk().date}.csv"`, "cache-control": "no-store" } });
       const b = method === "POST" ? await body(req) : {};
       if (route === "admin/notams" && method === "GET") return json(await notamView(db));
       if (route === "admin/notams" && method === "POST") {   // name / stop watching a group (keyed by its phones)
@@ -538,6 +636,34 @@ export async function onRequest(ctx) {
         if (status !== "ok") await db.prepare("DELETE FROM subs WHERE member_id = ?").bind(id).run();
         if (status === "ok" && m.status !== "ok")
           await notify(db, [id], "welcome", null, "You're in", "Welcome to the Agentic Kite Club app.", "/club");
+        return json(await adminView(db));
+      }
+      if (route === "admin/fee" && method === "POST") {   // what new members are told to pay, and how
+        const fee = { amount: clean(b.amount, 20), how: clean(b.how, 300) };
+        await db.prepare("INSERT INTO kv (k, v) VALUES ('ukfa_fee', ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v").bind(JSON.stringify(fee)).run();
+        return json(await adminView(db));
+      }
+      if (route === "admin/membership" && method === "POST") {   // fee paid / admit / left
+        const id = b.id | 0;
+        const r = await db.prepare("SELECT * FROM membership WHERE member_id = ?").bind(id).first();
+        if (!r) return bad("no such application");
+        const now = nowIso(), by = w.member.name;
+        if (b.action === "paid") await db.prepare("UPDATE membership SET fee_paid_at = ?, updated = ? WHERE member_id = ?").bind(now, now, id).run();
+        else if (b.action === "unpaid") await db.prepare("UPDATE membership SET fee_paid_at = NULL, updated = ? WHERE member_id = ?").bind(now, id).run();
+        else if (b.action === "admit") {
+          if (r.left_at) return bad("This person has left. They need to apply again.");
+          if (!r.admitted_at) {
+            const no = ((await db.prepare("SELECT MAX(member_no) AS n FROM membership").first()).n || 0) + 1;
+            await db.prepare("UPDATE membership SET member_no = ?, admitted_at = ?, admitted_by = ?, updated = ? WHERE member_id = ?")
+              .bind(no, now, by, now, id).run();
+            const m = await db.prepare("SELECT status FROM members WHERE id = ?").bind(id).first();
+            if (m && m.status === "pending") await db.prepare("UPDATE members SET status = 'ok' WHERE id = ?").bind(id).run();
+            await notify(db, [id], "welcome", null, "Welcome to UKFA", `You're UKFA member no. ${no}.`, "/club");
+          }
+        } else if (b.action === "left") {   // keep what the register must hold; wipe contact and emergency details
+          await db.prepare(`UPDATE membership SET left_at = ?, email = NULL, em_name = NULL, em_rel = NULL, em_phone = NULL,
+              safety_note = NULL, photo_ok = 0, updated = ? WHERE member_id = ?`).bind(now, now, id).run();
+        } else return bad("unknown action");
         return json(await adminView(db));
       }
       if (route === "admin/device" && method === "POST") {   // allow admin rights on another phone
