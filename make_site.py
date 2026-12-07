@@ -17,6 +17,8 @@ else:  # page layout changed: fall back to a floating button so the map stays re
     i = w.rfind("</body>")
     w = w[:i] + btn + w[i:] if i >= 0 else w + btn
 # app name is UKFA (his call, 7 Dec): forecast page title + header
+import re as _re
+w = _re.sub(r'<div class="brand"><svg[^>]*>.*?</svg>', '<div class="brand"><img src="/icon-192.png" alt="UKFA" style="width:30px;height:30px;border-radius:7px;margin-right:8px;vertical-align:middle">', w, count=1, flags=_re.S)
 w = w.replace("<title>Patang Wind — beach planner</title>", "<title>UKFA forecast</title>", 1).replace("<h1>Patang Wind</h1>", "<h1>UKFA</h1>", 1)
 b = open("docs/beaches.html", encoding="utf-8").read()
 # the beaches page header: a Club link beside its "Wind forecast" link
@@ -27,6 +29,7 @@ club = open("club_page.html", encoding="utf-8").read()
 THEME = "#1f6fd1"
 HEAD = ('<link rel="manifest" href="/manifest.json">'
         f'<meta name="theme-color" content="{THEME}">'
+        '<link rel="icon" type="image/png" sizes="48x48" href="/favicon.png">'
         '<link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png">'
         '<link rel="apple-touch-icon" href="/apple-touch-icon.png">'
         '<meta name="apple-mobile-web-app-capable" content="yes">'
@@ -75,10 +78,15 @@ def png(path, n, pad):
     open(path, "wb").write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", n, n, 8, 2, 0, 0, 0))
                            + chunk(b"IDAT", raw) + chunk(b"IEND", b""))
 
-png("site/icon-192.png", 192, .08)
-png("site/icon-512.png", 512, .08)
-png("site/icon-maskable-512.png", 512, .18)
-png("site/apple-touch-icon.png", 180, .1)
+# UKFA logo icons (made from assets/ukfa_logo_1024.jpg); the drawn kite is only a fallback if they are missing
+for name, n, pad in (("icon-192.png", 192, .08), ("icon-512.png", 512, .08), ("icon-maskable-512.png", 512, .18), ("apple-touch-icon.png", 180, .1)):
+    if os.path.exists("assets/" + name):
+        shutil.copy("assets/" + name, "site/" + name)
+    else:
+        png("site/" + name, n, pad)
+if os.path.exists("assets/favicon-48.png"):
+    shutil.copy("assets/favicon-48.png", "site/favicon.png")
+    shutil.copy("assets/ukfa_logo_1024.jpg", "site/ukfa-logo.jpg")
 open("site/manifest.json", "w", encoding="utf-8").write("""{
   "name": "UKFA - UK Kite Flying Association",
   "short_name": "UKFA",
@@ -86,7 +94,7 @@ open("site/manifest.json", "w", encoding="utf-8").write("""{
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
-  "background_color": "#ffffff",
+  "background_color": "#020818",
   "theme_color": "%s",
   "icons": [
     {"src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
