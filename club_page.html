@@ -76,6 +76,7 @@ const WORDS = { none: "No wind", light: "Too light", good: "Good", strong: "Too 
 const RAIN = { dry: "Dry", light: "Some rain, still flew", stopped: "Rain stopped us" };
 let ME = null, ADMIN = null, BRAIN = null, DRAFT = {}, NOTAMS = null, NVIEW = "site";
 let MS = null, MSOPEN = false, MSDRAFT = null;
+const UKFA_FORM = false;   // membership form + register hidden for now (his call, 7 Dec); set true to switch them on
 const YEARS = ["Under 1 year", "1 to 5 years", "5 to 10 years", "Over 10 years"];
 const TICKS = [
   ["age", "I am 18 or over."],
@@ -101,7 +102,7 @@ const hh = (h) => (h % 12 || 12) + (h < 12 ? "am" : "pm");
 async function load() {
   try { ME = await api("me"); } catch (e) { $("#app").innerHTML = `<div class="card"><p>${esc(e.message)}</p></div>`; return; }
   try { BRAIN = await (await fetch("/brain.json", { cache: "no-store" })).json(); } catch (e) { BRAIN = null; }
-  if (ME.member && ME.member.status !== "blocked") { try { MS = await api("membership"); } catch (e) { MS = null; } }
+  if (UKFA_FORM && ME.member && ME.member.status !== "blocked") { try { MS = await api("membership"); } catch (e) { MS = null; } }
   if (ME.member && ME.member.admin_here) { try { ADMIN = await api("admin"); } catch (e) { ADMIN = null; } }
   render();
 }
@@ -110,7 +111,7 @@ function render() {
   const m = ME.member;
   let h = "";
   if (!m) h = joinCard();
-  else if (m.status === "pending") h = `<div class="card"><h1>Hi ${esc(m.name)}</h1><p>You're on the list. Fill in the UKFA membership form below. Once the committee admits you, this page opens up.</p><p class="muted">You'll get a notification when you're in, if you turn them on below.</p></div>` + membershipCard() + notifyCard();
+  else if (m.status === "pending") h = `<div class="card"><h1>Hi ${esc(m.name)}</h1><p>You're on the list.${UKFA_FORM ? " Fill in the UKFA membership form below. Once the committee admits you, this page opens up." : " An admin will approve you soon, then this page opens up."}</p><p class="muted">You'll get a notification when you're in, if you turn them on below.</p></div>` + membershipCard() + notifyCard();
   else if (m.status === "blocked") h = `<div class="card"><h1>Not active</h1><p>This account isn't active. Speak to the club.</p></div>`;
   else h = `<div class="card"><h1>Hi ${esc(m.name)}</h1><p class="muted">Game days come in by themselves when our permission is published. After each game we ask how the wind really was, and that teaches the forecast.</p></div>`
       + membershipCard() + notifyCard() + gamesCard() + statsCard() + brainCard() + (m.admin_here ? adminCard() : m.admin ? `<div class="card"><h2>Admin</h2><p class="muted">Admin tools on this phone are waiting for approval from your other phone (Admin → Devices).</p></div>` : "")
@@ -123,7 +124,7 @@ function render() {
 
 function joinCard() {
   return `<div class="card"><h1>Join UKFA</h1>
-  <p>The app for UK Kite Flying Association members. Start with your name and number, then fill in the short membership form. The committee approves every new member.</p>
+  <p>The app for UK Kite Flying Association members. Start with your name and number.${UKFA_FORM ? " Then fill in the short membership form." : ""} The committee approves every new member.</p>
   <label for="jn">Your name</label><input id="jn" autocomplete="name" maxlength="40">
   <label for="jp">Mobile number</label><input id="jp" type="tel" autocomplete="tel" placeholder="07…">
   <label for="ja">Where you drive from</label><select id="ja">${AREAS.map((a) => `<option>${a}</option>`).join("")}</select>
@@ -294,7 +295,7 @@ function adminCard() {
   h += `<p style="margin-top:12px"><b>Members (${active.filter((m) => m.status === "ok").length})</b></p><table><tr><th>Name</th><th>Phones</th><th>Said going / flew / surveys</th><th></th></tr>${active.map((m) =>
     `<tr><td>${esc(m.name)}${m.admin ? '<span class="pill">admin</span>' : ""}${m.status === "blocked" ? '<span class="pill">refused</span>' : ""}<br><span class="muted">${esc(m.area || "")} · <a href="tel:${esc(m.phone)}">${esc(m.phone)}</a></span></td><td>${m.devices}</td><td>${m.said_going} / ${m.flew} / ${m.reports}</td>
      <td style="text-align:right;white-space:nowrap">${m.status === "ok" ? `<button class="ghost small" data-mem="${m.id}" data-adm="${m.admin ? 0 : 1}">${m.admin ? "Remove admin" : "Make admin"}</button> <button class="ghost small" data-mem="${m.id}" data-st="blocked">Remove</button>` : `<button class="ghost small" data-mem="${m.id}" data-st="ok">Allow back</button>`}</td></tr>`).join("")}</table>`;
-  h += registerSection();
+  if (UKFA_FORM) h += registerSection();
   h += notamSection();
   return h + `<div class="err" id="aerr"></div></div>`;
 }
