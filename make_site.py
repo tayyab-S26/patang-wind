@@ -16,6 +16,8 @@ else:  # page layout changed: fall back to a floating button so the map stays re
            'text-decoration:none;box-shadow:0 2px 10px rgba(0,0,0,.25)">Beaches map</a>')
     i = w.rfind("</body>")
     w = w[:i] + btn + w[i:] if i >= 0 else w + btn
+# app name is UKFA (his call, 7 Dec): forecast page title + header
+w = w.replace("<title>Patang Wind — beach planner</title>", "<title>UKFA forecast</title>", 1).replace("<h1>Patang Wind</h1>", "<h1>UKFA</h1>", 1)
 b = open("docs/beaches.html", encoding="utf-8").read()
 # the beaches page header: a Club link beside its "Wind forecast" link
 b = b.replace('>Wind forecast</a>', '>Wind forecast</a><a class="wf" href="/club" style="margin-left:8px">Club</a>', 1)
@@ -29,7 +31,7 @@ HEAD = ('<link rel="manifest" href="/manifest.json">'
         '<link rel="apple-touch-icon" href="/apple-touch-icon.png">'
         '<meta name="apple-mobile-web-app-capable" content="yes">'
         '<meta name="mobile-web-app-capable" content="yes">'
-        '<meta name="apple-mobile-web-app-title" content="Kite Club">'
+        '<meta name="apple-mobile-web-app-title" content="UKFA">'
         '<meta name="apple-mobile-web-app-status-bar-style" content="default">')
 REG = ("<script>if('serviceWorker' in navigator){addEventListener('load',function(){"
        "navigator.serviceWorker.register('/sw.js').catch(function(){})})}</script>")
@@ -78,8 +80,8 @@ png("site/icon-512.png", 512, .08)
 png("site/icon-maskable-512.png", 512, .18)
 png("site/apple-touch-icon.png", 180, .1)
 open("site/manifest.json", "w", encoding="utf-8").write("""{
-  "name": "Agentic Kite Club",
-  "short_name": "Kite Club",
+  "name": "UKFA - UK Kite Flying Association",
+  "short_name": "UKFA",
   "description": "Wind forecast and beaches for the club",
   "start_url": "/",
   "scope": "/",
@@ -95,14 +97,14 @@ open("site/manifest.json", "w", encoding="utf-8").write("""{
 }
 """ % THEME)
 # Network first, so the forecast is always the newest; the last copy shows when there is no signal.
-open("site/sw.js", "w", encoding="utf-8").write("""const C = 'kite-club-v2';
+open("site/sw.js", "w", encoding="utf-8").write("""const C = 'kite-club-v3';
 self.addEventListener('install', e => self.skipWaiting());
 self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
 // A push carries no text: ask the club app what it is about, then show it.
 self.addEventListener('push', e => {
   e.waitUntil(fetch('/api/pending', {credentials: 'same-origin', cache: 'no-store'})
-    .then(r => r.json()).catch(() => ({title: 'Agentic Kite Club', body: 'Open the app', url: '/club'}))
-    .then(p => self.registration.showNotification(p.title || 'Agentic Kite Club', {
+    .then(r => r.json()).catch(() => ({title: 'UKFA', body: 'Open the app', url: '/club'}))
+    .then(p => self.registration.showNotification(p.title || 'UKFA', {
       body: p.body || '', icon: '/icon-192.png', badge: '/icon-192.png', data: {url: p.url || '/club'}, tag: p.url || 'kc'})));
 });
 self.addEventListener('notificationclick', e => {

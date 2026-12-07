@@ -1,4 +1,4 @@
-// Birmingham Kite Club app: members, game days, push notifications and the after-game survey.
+// UKFA (UK Kite Flying Association) app: members, game days, push notifications and the after-game survey.
 // Cloudflare Pages Function, copied by make_site.py to functions/api/[[route]].js.
 // Storage: the D1 database bound as DB (database "kite-club"). Tables are created on first use.
 // Push: standard Web Push with VAPID. The key pair is made by this code and kept in the database,
@@ -521,10 +521,10 @@ export async function onRequest(ctx) {
     }
 
     if (route === "pending" && method === "GET") {   // the phone asks what a push was about
-      if (!w.member) return json({ title: "Kite Club", body: "Open the app", url: "/club" });
+      if (!w.member) return json({ title: "UKFA", body: "Open the app", url: "/club" });
       const it = await db.prepare("SELECT * FROM inbox WHERE member_id = ? ORDER BY id DESC LIMIT 1").bind(w.member.id).first();
       if (!it || Date.now() - new Date(it.created).getTime() > 24 * 3600 * 1000)
-        return json({ title: "Kite Club", body: "Open the app", url: "/club" });
+        return json({ title: "UKFA", body: "Open the app", url: "/club" });
       return json({ title: it.title, body: it.body, url: it.url || "/club" });
     }
 
@@ -566,7 +566,7 @@ export async function onRequest(ctx) {
     }
 
     if (route === "test" && method === "POST") {
-      return json(await notify(db, [w.member.id], "test", null, "Kite Club", "Notifications are working.", "/club"));
+      return json(await notify(db, [w.member.id], "test", null, "UKFA", "Notifications are working.", "/club"));
     }
 
     if (route === "going" && method === "POST") {
@@ -635,7 +635,7 @@ export async function onRequest(ctx) {
         await db.prepare("UPDATE members SET status = ?, admin = ? WHERE id = ?").bind(status, admin, id).run();
         if (status !== "ok") await db.prepare("DELETE FROM subs WHERE member_id = ?").bind(id).run();
         if (status === "ok" && m.status !== "ok")
-          await notify(db, [id], "welcome", null, "You're in", "Welcome to the Agentic Kite Club app.", "/club");
+          await notify(db, [id], "welcome", null, "You're in", "Welcome to the UKFA app.", "/club");
         return json(await adminView(db));
       }
       if (route === "admin/fee" && method === "POST") {   // what new members are told to pay, and how
