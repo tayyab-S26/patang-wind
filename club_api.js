@@ -491,6 +491,17 @@ export async function onRequest(ctx) {
 
     if (route === "me" && method === "GET") return json(await meView(db, w));
 
+    // private pages: the content lives only in the database (kv "page:<token>", base64 of the HTML), never in this
+    // public code. Only someone with the long secret link can open one; search engines are told not to list it.
+    if (route.startsWith("p/") && method === "GET") {
+      const tok = route.slice(2);
+      const row = /^[a-f0-9]{24,64}$/.test(tok) ? await db.prepare("SELECT v FROM kv WHERE k = ?").bind("page:" + tok).first() : null;
+      if (!row) return new Response("Not found", { status: 404, headers: { "x-robots-tag": "noindex" } });
+      const bin = Uint8Array.from(atob(row.v), (c) => c.charCodeAt(0));
+      return new Response(new TextDecoder().decode(bin), { headers: { "content-type": "text/html; charset=utf-8",
+        "cache-control": "no-store", "x-robots-tag": "noindex, nofollow", "referrer-policy": "no-referrer" } });
+    }
+
     if (route === "join" && method === "POST") {
       const b = await body(req);
       const name = clean(b.name, 40), area = clean(b.area, 40), phone = digits(b.phone);
