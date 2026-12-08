@@ -186,7 +186,7 @@ how long you have flown kites, an optional safety note, and whether UKFA may pos
 messages are deleted straight away. Your wind answers stay, without your name, because they teach the forecast.
 If the committee admitted you as a UKFA member, your name, address and the dates you joined and left stay on the
 register of members, as company law requires; your email, emergency contact and safety note are deleted.</p>
-<h2>Contact</h2><p>Questions or requests about your data: <a href="mailto:apps@strategzilla.com">apps@strategzilla.com</a>.</p>
+<h2>Contact</h2><p>Questions or requests about your data: <a href="mailto:appsupport@strategzilla.com">appsupport@strategzilla.com</a>.</p>
 </body></html>"""
 open("site/privacy.html", "w", encoding="utf-8").write(PRIVACY)
 # UKFA Articles + Safety Code that members agree to in the club app (served at /rules)
