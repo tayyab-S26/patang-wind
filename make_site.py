@@ -141,9 +141,10 @@ open("site/beaches.html", "w", encoding="utf-8").write(pwa(b))
 open("site/club.html", "w", encoding="utf-8").write(pwa(club))
 
 # Google Play app (Trusted Web Activity, id club.ukfa.app): this file lets the app open the site full screen with no
-# browser bar. Fingerprints = our upload key + Google Play's app-signing key (add Play's after the first upload).
+# browser bar. Fingerprints = our upload key + Google Play's app-signing key (Play's added 8 Dec 2026).
 ANDROID_FINGERPRINTS = [
     "8F:9D:CB:6C:EF:42:6B:CA:F4:10:DE:8C:5C:B1:85:98:09:12:9D:56:0C:57:AD:9C:53:18:CE:FD:B0:2C:0A:77",
+    "83:7B:DB:B1:E7:E0:EC:81:E2:21:BF:62:ED:0B:2A:97:B8:B0:8D:42:27:E4:D7:4B:65:F7:8D:69:1F:75:BA:AB",   # Google Play app signing
 ]
 os.makedirs("site/.well-known", exist_ok=True)
 open("site/.well-known/assetlinks.json", "w", encoding="utf-8").write(json.dumps([{
