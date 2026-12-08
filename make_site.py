@@ -139,6 +139,55 @@ open("site/_headers", "w", encoding="utf-8").write(
 open("site/index.html", "w", encoding="utf-8").write(pwa(w))
 open("site/beaches.html", "w", encoding="utf-8").write(pwa(b))
 open("site/club.html", "w", encoding="utf-8").write(pwa(club))
+
+# Google Play app (Trusted Web Activity, id club.ukfa.app): this file lets the app open the site full screen with no
+# browser bar. Fingerprints = our upload key + Google Play's app-signing key (add Play's after the first upload).
+ANDROID_FINGERPRINTS = [
+    "8F:9D:CB:6C:EF:42:6B:CA:F4:10:DE:8C:5C:B1:85:98:09:12:9D:56:0C:57:AD:9C:53:18:CE:FD:B0:2C:0A:77",
+]
+os.makedirs("site/.well-known", exist_ok=True)
+open("site/.well-known/assetlinks.json", "w", encoding="utf-8").write(json.dumps([{
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {"namespace": "android_app", "package_name": "club.ukfa.app", "sha256_cert_fingerprints": ANDROID_FINGERPRINTS},
+}], indent=1))
+with open("site/_headers", "a", encoding="utf-8") as f:
+    f.write("/.well-known/assetlinks.json\n  Content-Type: application/json\n")
+
+# Privacy page (App Store and Google Play need a public link to it)
+PRIVACY = """<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>UKFA app privacy</title><link rel="icon" href="/favicon.png">
+<style>body{font:16px/1.55 -apple-system,system-ui,Segoe UI,Roboto,sans-serif;max-width:720px;margin:0 auto;padding:24px 18px 60px;
+background:#020818;color:#e8edf7}h1{font-size:26px;margin:8px 0 4px}h2{font-size:18px;margin:26px 0 6px;color:#f3c969}
+a{color:#8ec5ff}.muted{color:#9aa7bd}li{margin:4px 0}</style></head><body>
+<p><a href="/club">&larr; Back to the app</a></p>
+<h1>UKFA app privacy</h1><p class="muted">UK Kite Flying Association (UKFA). Last updated 8 December 2026.</p>
+<p>The UKFA app is the club app for UKFA members: the wind forecast for our beaches, game days, and a short survey after
+each game about how the wind really was. The app is published on the App Store and Google Play by Strategzilla LLC on
+UKFA's behalf.</p>
+<h2>What we keep</h2><ul>
+<li><b>Your account:</b> your name, mobile number and the area you drive from.</li>
+<li><b>Game days:</b> whether you are going, whether you flew, and your answers about the wind and rain, plus any note you type.</li>
+<li><b>Membership form</b> (only if you fill it in): full name, email, home address and postcode, an emergency contact,
+how long you have flown kites, an optional safety note, and whether UKFA may post photos of you.</li>
+<li><b>Notifications:</b> the address Apple or Google gives your phone so we can send you notifications.</li>
+<li><b>Sign-in:</b> a cookie that keeps you signed in on your phone.</li></ul>
+<p>We do not use advertising, analytics or tracking of any kind, and we never sell or share your details.</p>
+<h2>Why we keep it</h2><ul>
+<li>To run the club: approve members, tell you about game days and ask how the wind was.</li>
+<li>To make the wind forecast better: your wind answers teach the forecast for each beach.</li>
+<li>To keep the register of members the law requires of a company limited by guarantee.</li></ul>
+<h2>Who can see it</h2><ul>
+<li>Club admins see members' names, numbers, areas and membership details.</li>
+<li>Other members see the club's top flyers list (the name you joined with and how many games you have flown) and how many people are going to a game day.</li>
+<li>Our host, Cloudflare, stores the data. Apple and Google deliver notifications.</li></ul>
+<h2>Deleting your account</h2>
+<p>In the app, open <b>Club</b> and tap <b>Delete my account</b> at the bottom. Your account, phones, sign-ins and
+messages are deleted straight away. Your wind answers stay, without your name, because they teach the forecast.
+If the committee admitted you as a UKFA member, your name, address and the dates you joined and left stay on the
+register of members, as company law requires; your email, emergency contact and safety note are deleted.</p>
+<h2>Contact</h2><p>Questions or requests about your data: <a href="mailto:apps@strategzilla.com">apps@strategzilla.com</a>.</p>
+</body></html>"""
+open("site/privacy.html", "w", encoding="utf-8").write(PRIVACY)
 # UKFA Articles + Safety Code that members agree to in the club app (served at /rules)
 shutil.copy("ukfa_rules.html", "site/rules.html")
 

@@ -96,6 +96,11 @@ async function api(path, data) {
   return j;
 }
 const standalone = () => matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+// inside the UKFA iPhone app (App Store): the app hands notifications to Apple, not to the browser
+const APP = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.ukfa;
+window.ukfaAppPush = async (token, env) => {
+  try { const had = ME && ME.devices; await api("apns", { token, env }); if (!had) await load(); } catch (e) {}
+};
 const isIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 const hh = (h) => (h % 12 || 12) + (h < 12 ? "am" : "pm");
 
@@ -115,8 +120,11 @@ function render() {
   else if (m.status === "blocked") h = `<div class="card"><h1>Not active</h1><p>This account isn't active. Speak to the club.</p></div>`;
   else h = `<div class="card"><h1>Hi ${esc(m.name)}</h1><p class="muted">Game days come in by themselves when our permission is published. After each game we ask how the wind really was, and that teaches the forecast.</p></div>`
       + membershipCard() + notifyCard() + gamesCard() + statsCard() + brainCard() + (m.admin_here ? adminCard() : m.admin ? `<div class="card"><h2>Admin</h2><p class="muted">Admin tools on this phone are waiting for approval from your other phone (Admin → Devices).</p></div>` : "")
-      + `<p class="muted" style="text-align:center"><a href="#" id="logout">Sign out on this phone</a></p>`;
+      + "";
+  if (m) h += `<p class="muted" style="text-align:center"><a href="#" id="logout">Sign out on this phone</a> · <a href="#" id="delme">Delete my account</a> · <a href="/privacy">Privacy</a></p>`;
+  else h += `<p class="muted" style="text-align:center"><a href="/privacy">Privacy</a></p>`;
   $("#app").innerHTML = h;
+  if (APP && m && m.status !== "blocked") APP.postMessage({ t: "ready" });
   wire();
   const hash = location.hash.slice(1);
   if (hash) { const el = document.getElementById(hash); if (el) el.scrollIntoView({ block: "start" }); }
@@ -205,7 +213,11 @@ function registerSection() {
 function notifyCard() {
   const supported = "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
   let inner;
-  if (isIOS() && !standalone()) {
+  if (APP) {
+    inner = ME.devices > 0
+      ? `<p class="ok">Notifications are on.</p><div class="row"><button class="ghost small" id="test">Send me a test</button><button class="ghost small" id="appsub">Fix notifications</button></div>`
+      : `<p>Turn on notifications so we can tell you when a game day is published, and ask how the wind was after.</p><div class="row"><button id="appsub">Turn on notifications</button></div>`;
+  } else if (isIOS() && !standalone()) {
     inner = `<p>On iPhone, notifications work once the app is on your home screen:</p>
       <p>1. Tap <b>Share</b> (the square with the arrow) at the bottom of Safari.<br>2. Tap <b>Add to Home Screen</b>.<br>3. Open <b>UKFA</b> from your home screen and join there with the same number.</p>`;
   } else if (!supported) {
@@ -218,7 +230,7 @@ function notifyCard() {
     inner = `<p>Turn on notifications so we can tell you when a game day is published, and ask how the wind was after.</p><div class="row"><button id="sub">Turn on notifications</button></div>`;
   }
   const install = !standalone() && !isIOS() ? `<p class="muted" style="margin-top:10px">Tip: install the app from your browser menu (<b>Install app</b> or <b>Add to Home screen</b>).</p>` : "";
-  return `<div class="card" id="notify"><h2>Notifications</h2>${inner}${install}<div class="err" id="nerr"></div></div>`;
+  return `<div class="card" id="notify"><h2>Notifications</h2>${inner}${APP ? "" : install}<div class="err" id="nerr"></div></div>`;
 }
 
 function gamesCard() {
@@ -355,6 +367,11 @@ function wire() {
   on("#resub", (b) => busy(b, $("#nerr"), async () => { await subscribe(); await load(); }));
   on("#test", (b) => busy(b, $("#nerr"), async () => { const r = await api("test", {}); $("#nerr").textContent = r.sent ? "Sent. It should arrive in a few seconds." : "Couldn't reach your phone. Tap Fix notifications."; }));
   on("#logout", async () => { await api("logout", {}); location.reload(); });
+  on("#appsub", () => { APP.postMessage({ t: "push" }); $("#nerr").textContent = "If nothing happens, allow notifications for UKFA in your iPhone Settings."; });
+  on("#delme", async () => {
+    if (!confirm("Delete your UKFA account? Your account, phones and messages are deleted now. Your wind answers stay without your name. This can't be undone.")) return;
+    try { await api("delete-me", {}); location.reload(); } catch (e) { alert(e.message); }
+  });
   on("[data-go]", (b) => busy(b, null, async () => { ME = await api("going", { game: +b.dataset.go, going: +b.dataset.v }); render(); }));
   on("[data-edit]", (b) => { const g = ME.games.find((x) => x.id === +b.dataset.edit); DRAFT[g.id] = { flew: g.flew === 0 ? 0 : 1, slots: { ...(g.report || {}) }, rain: g.rain }; render(); });
   on("[data-rain]", (b) => { const d = DRAFT[+b.dataset.rain]; d.note = ($("#note" + b.dataset.rain) || {}).value || d.note; d.rain = b.dataset.v; render(); });

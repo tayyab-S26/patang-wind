@@ -9,6 +9,9 @@ const CLUB_ARS = ["AR-2026-11172"];          // our CAA permission numbers: a NO
 const VERDICTS = ["none", "light", "good", "strong", "gusty", "onshore"];
 const RAINS = ["dry", "light", "stopped"];
 const COOKIE = "kc";
+// iPhone app: Apple team + app id. The signing key is a Cloudflare secret (APNS_KEY = the .p8 text, APNS_KEY_ID), never in this code.
+const APNS_TEAM = "KYZY56K972", APNS_TOPIC = "club.ukfa.app";
+let ENV = {};
 // UK Kite Flying Association membership. Members agree on screen (ticks + typed name); no paper signature.
 // The version below is what each member agreed to; change it whenever the articles or Safety Code change.
 const ORG = "UK Kite Flying Association";
@@ -30,6 +33,8 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS inbox (id INTEGER PRIMARY KEY, member_id INTEGER, kind TEXT, game_id INTEGER,
      title TEXT, body TEXT, url TEXT, created TEXT)`,
   `CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT)`,
+  // iPhone app (App Store): Apple's notification address for each phone. env = sandbox (test builds) or production.
+  `CREATE TABLE IF NOT EXISTS apns (token TEXT PRIMARY KEY, member_id INTEGER, env TEXT, created TEXT)`,
   // the register of members (Companies Act: name, address, date admitted, date left). One row per app account.
   // When someone leaves, contact and emergency details are wiped; name, address and dates stay as the law requires.
   `CREATE TABLE IF NOT EXISTS membership (member_id INTEGER PRIMARY KEY, full_name TEXT, email TEXT, address TEXT,
@@ -122,7 +127,40 @@ async function vapidJwt(keys, endpoint) {
   const sig = await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, key, new TextEncoder().encode(head + "." + claims));
   return head + "." + claims + "." + b64u(sig);
 }
-async function pushTo(db, memberIds) {   // wake every phone of these members; returns counts
+// ---------- iPhone app notifications (Apple APNs, token auth) ----------
+async function apnsJwt(db, fresh) {
+  if (!ENV.APNS_KEY || !ENV.APNS_KEY_ID) return null;
+  if (!fresh) {
+    const row = await db.prepare("SELECT v FROM kv WHERE k = 'apns_jwt'").first();
+    if (row) { const c = JSON.parse(row.v); if (c.kid === ENV.APNS_KEY_ID && Date.now() / 1000 - c.iat < 40 * 60) return c.jwt; }
+  }
+  const pem = String(ENV.APNS_KEY).replace(/-----[^-]+-----/g, "").replace(/\s+/g, "");
+  const der = Uint8Array.from(atob(pem), (c) => c.charCodeAt(0));
+  const key = await crypto.subtle.importKey("pkcs8", der, { name: "ECDSA", namedCurve: "P-256" }, false, ["sign"]);
+  const iat = Math.floor(Date.now() / 1000);
+  const head = b64uStr(JSON.stringify({ alg: "ES256", kid: ENV.APNS_KEY_ID }));
+  const claims = b64uStr(JSON.stringify({ iss: APNS_TEAM, iat }));
+  const sig = await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, key, new TextEncoder().encode(head + "." + claims));
+  const jwt = head + "." + claims + "." + b64u(sig);
+  await db.prepare("INSERT INTO kv (k, v) VALUES ('apns_jwt', ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v")
+    .bind(JSON.stringify({ jwt, iat, kid: ENV.APNS_KEY_ID })).run();
+  return jwt;
+}
+async function apnsSend(db, tok, msg) {   // -> { status, reason }
+  const jwt = await apnsJwt(db);
+  if (!jwt) return { status: 0, reason: "no key" };
+  const host = tok.env === "sandbox" ? "api.sandbox.push.apple.com" : "api.push.apple.com";
+  const r = await fetch(`https://${host}/3/device/${tok.token}`, {
+    method: "POST",
+    headers: { authorization: "bearer " + jwt, "apns-topic": APNS_TOPIC, "apns-push-type": "alert", "apns-priority": "10",
+      "apns-expiration": String(Math.floor(Date.now() / 1000) + 86400), "content-type": "application/json" },
+    body: JSON.stringify({ aps: { alert: { title: msg.title || "UKFA", body: msg.text || "" }, sound: "default" }, url: msg.url || "/club" }),
+  });
+  const reason = r.ok ? "" : ((await r.json().catch(() => ({}))).reason || "");
+  if (r.status === 403 && /ProviderToken/.test(reason)) await db.prepare("DELETE FROM kv WHERE k = 'apns_jwt'").run();
+  return { status: r.status, reason };
+}
+async function pushTo(db, memberIds, msg = {}) {   // wake every phone of these members; returns counts
   if (!memberIds.length) return { sent: 0, gone: 0, failed: 0 };
   const keys = await vapid(db);
   const qs = memberIds.map(() => "?").join(",");
@@ -141,7 +179,17 @@ async function pushTo(db, memberIds) {   // wake every phone of these members; r
       else failed++;
     } catch (e) { failed++; }
   }
-  return { sent, gone, failed, devices: subs.length };
+  const toks = (await db.prepare(`SELECT * FROM apns WHERE member_id IN (${qs})`).bind(...memberIds).all()).results;
+  for (const t of toks) {
+    try {
+      const r = await apnsSend(db, t, msg);
+      if (r.status === 200) sent++;
+      else if (r.status === 410 || ["BadDeviceToken", "Unregistered", "DeviceTokenNotForTopic"].includes(r.reason)) {
+        gone++; await db.prepare("DELETE FROM apns WHERE token = ?").bind(t.token).run();
+      } else failed++;
+    } catch (e) { failed++; }
+  }
+  return { sent, gone, failed, devices: subs.length + toks.length };
 }
 async function notify(db, memberIds, kind, gameId, title, text, url) {
   if (!memberIds.length) return { members: 0 };
@@ -149,7 +197,7 @@ async function notify(db, memberIds, kind, gameId, title, text, url) {
   await db.batch(memberIds.map((id) =>
     db.prepare("INSERT INTO inbox (member_id, kind, game_id, title, body, url, created) VALUES (?,?,?,?,?,?,?)")
       .bind(id, kind, gameId, title, text, url, t)));
-  return { members: memberIds.length, ...(await pushTo(db, memberIds)) };
+  return { members: memberIds.length, ...(await pushTo(db, memberIds, { title, text, url })) };
 }
 const okMembers = async (db) =>
   (await db.prepare("SELECT id FROM members WHERE status = 'ok'").all()).results.map((r) => r.id);
@@ -338,7 +386,9 @@ async function meView(db, w) {
   if (!w.member) return { ...base, member: null };
   const m = { name: w.member.name, area: w.member.area, status: w.member.status,
     admin: w.member.admin === 1, admin_here: w.member.admin === 1 && w.session.admin_ok === 1 };
-  if (m.status !== "ok") return { ...base, member: m };
+  const devices = (await db.prepare("SELECT (SELECT COUNT(*) FROM subs WHERE member_id = ?) + (SELECT COUNT(*) FROM apns WHERE member_id = ?) AS n")
+    .bind(w.member.id, w.member.id).first()).n;
+  if (m.status !== "ok") return { ...base, member: m, devices };
   const t = uk();
   const games = (await db.prepare(`SELECT g.*,
         (SELECT COUNT(*) FROM going x WHERE x.game_id = g.id AND x.going = 1) AS n_going,
@@ -349,9 +399,8 @@ async function meView(db, w) {
   const rep = {};
   for (const r of (await db.prepare("SELECT game_id, slot, verdict FROM reports WHERE member_id = ?").bind(w.member.id).all()).results)
     (rep[r.game_id] = rep[r.game_id] || {})[r.slot] = r.verdict;
-  const subs = (await db.prepare("SELECT COUNT(*) AS n FROM subs WHERE member_id = ?").bind(w.member.id).first()).n;
   return {
-    ...base, member: m, devices: subs, today: t.date, stats: await stats(db, w.member.id),
+    ...base, member: m, devices, today: t.date, stats: await stats(db, w.member.id),
     games: games.map((g) => ({
       id: g.id, beach: g.beach, date: g.date, nice: niceDate(g.date), start: g.start, end: g.end, ref: g.ref,
       source: g.source, past: g.date < t.date || (g.date === t.date && g.end && Date.now() > new Date(g.end).getTime()),
@@ -482,6 +531,7 @@ export async function onRequest(ctx) {
   const { request: req, env, params } = ctx;
   if (!env.DB) return bad("database not connected", 503);
   const db = env.DB;
+  ENV = env;
   const route = (Array.isArray(params.route) ? params.route : [params.route || ""]).join("/");
   const method = req.method;
   const origin = new URL(req.url).origin;
@@ -564,10 +614,8 @@ export async function onRequest(ctx) {
       return json(await membershipView(db, w));
     }
 
-    // ---- members only from here ----
-    if (!isMember(w)) return bad(w.member ? "Waiting for approval." : "Please join first.", 401);
-
     if (route === "sub" && method === "POST") {
+      if (!w.member || w.member.status === "blocked") return bad("Please join first.", 401);
       const b = await body(req);
       if (!b.endpoint || !/^https:\/\//.test(b.endpoint) || !b.keys) return bad("bad subscription");
       await db.prepare(`INSERT INTO subs (endpoint, member_id, p256dh, auth, created) VALUES (?,?,?,?,?)
@@ -577,8 +625,63 @@ export async function onRequest(ctx) {
     }
 
     if (route === "test" && method === "POST") {
+      if (!w.member || w.member.status === "blocked") return bad("Please join first.", 401);
       return json(await notify(db, [w.member.id], "test", null, "UKFA", "Notifications are working.", "/club"));
     }
+
+    // the iPhone app hands over Apple's notification address for this phone
+    if (route === "apns" && method === "POST") {
+      if (!w.member || w.member.status === "blocked") return bad("Please join first.", 401);
+      const b = await body(req);
+      const tok = String(b.token || "").toLowerCase(), env2 = b.env === "sandbox" ? "sandbox" : "production";
+      if (!/^[0-9a-f]{64,200}$/.test(tok)) return bad("bad token");
+      await db.prepare(`INSERT INTO apns (token, member_id, env, created) VALUES (?,?,?,?)
+          ON CONFLICT(token) DO UPDATE SET member_id = excluded.member_id, env = excluded.env`)
+        .bind(tok, w.member.id, env2, nowIso()).run();
+      return json({ ok: true });
+    }
+
+    // is the Apple key set and accepted? Sends to a made-up phone: Apple answers BadDeviceToken when the key is good.
+    if (route === "apns-check" && method === "GET") {
+      if (!ENV.APNS_KEY || !ENV.APNS_KEY_ID) return json({ configured: false });
+      const out = {};
+      for (const e of ["production", "sandbox"]) {
+        try { out[e] = await apnsSend(db, { token: "0".repeat(64), env: e }, { title: "check" }); }
+        catch (err) { out[e] = { status: -1, reason: String(err && err.message || err) }; }
+      }
+      return json({ configured: true, ...out });
+    }
+
+    // Delete my account (App Store and Google Play rule: people can delete their account inside the app).
+    // Wipes the account, phones and messages. Weather answers stay without a name (they teach the forecast).
+    // Someone the committee admitted stays on the register of members (name, address, dates), as the law requires.
+    if (route === "delete-me" && method === "POST") {
+      if (!w.member) return bad("Please join first.", 401);
+      const id = w.member.id;
+      if (w.member.admin === 1 && w.member.status === "ok") {
+        const others = (await db.prepare("SELECT COUNT(*) AS n FROM members WHERE admin = 1 AND status = 'ok' AND id != ?").bind(id).first()).n;
+        if (!others) return bad("You're the club's only admin. Make another member an admin first, then delete your account.");
+      }
+      const ms = await db.prepare("SELECT admitted_at FROM membership WHERE member_id = ?").bind(id).first();
+      const now = nowIso();
+      await db.batch([
+        db.prepare("DELETE FROM sessions WHERE member_id = ?").bind(id),
+        db.prepare("DELETE FROM subs WHERE member_id = ?").bind(id),
+        db.prepare("DELETE FROM apns WHERE member_id = ?").bind(id),
+        db.prepare("DELETE FROM inbox WHERE member_id = ?").bind(id),
+        db.prepare("UPDATE going SET member_id = ?, note = NULL WHERE member_id = ?").bind(-id, id),
+        db.prepare("UPDATE reports SET member_id = ? WHERE member_id = ?").bind(-id, id),
+        db.prepare("DELETE FROM members WHERE id = ?").bind(id),
+        ms && ms.admitted_at
+          ? db.prepare(`UPDATE membership SET left_at = COALESCE(left_at, ?), email = NULL, em_name = NULL, em_rel = NULL,
+              em_phone = NULL, safety_note = NULL, photo_ok = 0, updated = ? WHERE member_id = ?`).bind(now, now, id)
+          : db.prepare("DELETE FROM membership WHERE member_id = ?").bind(id),
+      ]);
+      return json({ ok: true }, 200, { "set-cookie": `${COOKIE}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax` });
+    }
+
+    // ---- members only from here ----
+    if (!isMember(w)) return bad(w.member ? "Waiting for approval." : "Please join first.", 401);
 
     if (route === "going" && method === "POST") {
       const b = await body(req);
