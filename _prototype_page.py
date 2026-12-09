@@ -79,13 +79,13 @@ h1{font:700 24px/1 var(--disp);letter-spacing:-.02em;margin:0}
 @media (max-width:520px){.wkr{grid-template-columns:96px 1fr 40px}.wks{grid-column:1/-1}}
 
 /* the board: one sheet, ten rows */
-.board{background:var(--paper);border:1px solid var(--line);border-radius:14px;overflow:hidden}
-.dayhead{display:flex;align-items:flex-end;gap:10px;padding:12px 14px 8px;border-bottom:1px solid var(--line);background:var(--mist)}
+.board{background:var(--paper);border:1px solid var(--line);border-radius:14px;overflow:hidden;overflow:clip}
+.dayhead{display:flex;align-items:flex-end;gap:10px;padding:12px 14px 8px;border-bottom:1px solid var(--line);background:var(--mist);position:sticky;top:0;z-index:5;box-shadow:0 2px 6px rgba(15,23,42,.06)}
 .dayhead .cname{min-width:96px}
 .strip7{display:flex;gap:3px;margin-left:auto}
 .dh{width:32px;display:flex;flex-direction:column;align-items:center;line-height:1.15}
-.dh b{font-size:10.5px;font-weight:600;color:var(--ink3)}
-.dh span{font-size:10px;color:var(--ink3)}
+.dh b{font-size:12.5px;font-weight:700;color:var(--ink2)}
+.dh span{font-size:11.5px;color:var(--ink3)}
 .dh.we b,.dh.we span{color:var(--ink)}
 .dh.td b{color:var(--rani)}
 .dhchev{width:10px;flex:none}
@@ -178,7 +178,7 @@ details p{margin:8px 0;color:var(--ink2);line-height:1.6;max-width:72ch}
   .strip7{flex:1;margin-left:14px;gap:4px}
   .chead>div:first-child,.dayhead>.cname{width:158px;min-width:158px;flex:none}
   .dh{flex:1;width:auto;min-width:36px}
-  .dh b{font-size:11.5px}.dh span{font-size:11px}
+  .dh b{font-size:14.5px}.dh span{font-size:13px}
   .dc{flex:1;width:auto;min-width:36px;height:46px;justify-content:flex-end;padding:0 0 5px}
   .dc .lab{position:absolute;top:5px;left:0;right:0;text-align:center;font-size:11px}
   .dc .bars{display:flex;align-items:flex-end;gap:3px;height:20px}
@@ -213,7 +213,7 @@ details p{margin:8px 0;color:var(--ink2);line-height:1.6;max-width:72ch}
   .strip7{gap:2px}
   .dc{width:26px;height:26px;border-radius:6px}
   .dc .lab{font-size:9px}
-  .dh{width:26px}.dh b{font-size:9px}.dh span{font-size:9px}
+  .dh{width:26px}.dh b{font-size:10.5px}.dh span{font-size:10px}
   .xcw table{font-size:13.5px}.xcw td{height:33px;padding:0 3px}.xcw td.tm{width:56px;padding-left:7px}
   .xcw td.ar{width:32px}.xcw td.ar span{font-size:19px}.xcw td.ic{width:30px;font-size:17px}
 }
