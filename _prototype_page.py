@@ -60,6 +60,8 @@ h1{font:700 24px/1 var(--disp);letter-spacing:-.02em;margin:0}
 .nbadge{display:inline-block;margin-left:7px;font-size:10.5px;font-weight:700;color:#fff;background:var(--indigo);border-radius:4px;padding:1px 6px;vertical-align:2px}
 
 /* the weekend: odds, because permission is asked two days ahead */
+.wkm{font-size:12px;color:var(--ink2);margin:-2px 0 4px 0;padding-left:2px}.wkm b{color:var(--ink)}
+.conf .mcl,.mcl{display:block;margin-top:8px;padding-top:8px;border-top:1px dashed #e4dccb;color:#4a5878;font-size:12.5px;line-height:1.45}.mcl b{color:#0f1b3d}
 .wk{background:var(--paper);border:1px solid var(--line);border-radius:14px;padding:10px 16px 8px;margin:0 0 12px;display:grid;grid-template-columns:1fr;gap:6px 28px}
 .wkh{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
 .wkh b{font:700 17px/1.2 var(--disp);letter-spacing:-.01em}
@@ -230,6 +232,9 @@ function mkTxt(d){return d.v==='go'?'✓':d.v==='wet'?'☔':d.v==='split'?'?':'�
 function dscore(d){return (d.v==='go'?200:d.v==='wet'?150:d.v==='split'?100:0)+((d.xc?d.xc.hours:0)+(d.met?d.met.hours:0));}
 /* Rain in plain words. w===null means no model reaches this day — say so, never
    render it as 'dry', or a day we cannot judge reads as one we've cleared. */
+function mcTxt(m,long){if(!m)return '';var t='<b>'+m[0]+' of '+m[1]+'</b> weather models call a full day';
+  if(m[3]!=null)t+=long?'. When '+(m[0]>=4?'4 or more':m[0])+' did this far ahead, it really was a full day <b>'+m[3]+'%</b> of the time ('+m[4]+' past days at our beaches)':', past record <b>'+m[3]+'%</b>';
+  if(long&&m[2]&&m[2].length)t+=' · Yes: '+m[2].join(', ');return t;}
 function rainTxt(d){var w=d&&d.wet;if(!w)return '';
   if(w.w===null||w.w===undefined)return 'no rain forecast this far out';
   if(!w.w)return 'dry enough';
@@ -265,7 +270,7 @@ html+='<div class="wk">'+(WK.days.length?WK.days.map(function(d){
   var ap=d.apply_in>0?'Ask for the NOTAM by '+d.apply+' morning':d.apply_in===0?'Ask for the NOTAM this morning':'Past the two-working-day deadline';
   return '<div class="wkd"><div class="wkh"><b>'+d.name+'</b><span class="wkap'+(d.apply_in<0?' late':'')+'">'+ap+'</span></div>'
     +'<div class="wkv '+wkCls(best.p)+'">'+(top.length?wkWord(best.p)+' at '+best.b:'No beach has a real chance')+'</div>'
-    +top.map(function(r){return '<div class="wkr" title="'+Object.keys(r.by).map(function(k){return k+' '+r.by[k]+'%';}).join(', ')+'"><span class="wkn">'+r.b+'</span><span class="wkt"><i class="'+wkCls(r.p)+'" style="width:'+Math.max(2,r.p)+'%"></i></span><b>'+r.p+'%</b><span class="wks">centres '+r.lo+' to '+r.hi+'%, 6 hours+ '+r.p6+'%</span></div>';}).join('')
+    +top.map(function(r){return '<div class="wkr" title="'+Object.keys(r.by).map(function(k){return k+' '+r.by[k]+'%';}).join(', ')+'"><span class="wkn">'+r.b+'</span><span class="wkt"><i class="'+wkCls(r.p)+'" style="width:'+Math.max(2,r.p)+'%"></i></span><b>'+r.p+'%</b><span class="wks">centres '+r.lo+' to '+r.hi+'%, 6 hours+ '+r.p6+'%</span></div>'+(r.mc?'<div class="wkm">'+mcTxt(r.mc,false)+'</div>':'');}).join('')
     +'</div>';}).join('')+'<div class="wkf">Odds of a full offshore day (most of the daylight hours) from 140 runs of four weather centres. "Centres" is how far they disagree; "6 hours+" is the odds of a shorter session. The CAA needs the NOTAM request 2 working days ahead (14 days if you have no kite permission yet)'+(WK.asof?', worked out '+new Date(WK.asof).toLocaleString('en-GB',{weekday:'short',hour:'2-digit',minute:'2-digit',timeZone:'Europe/London'}):'')+'.'+(WK.error?' The latest update failed, so these are the previous figures.':'')+'</div>'
   :'<div class="wkf">Weekend odds could not be worked out this time'+(WK.error?' ('+WK.error+')':'')+'.</div>')+'</div>';
 html+='<details><summary>How to read this</summary>'
@@ -278,7 +283,7 @@ html+='<div class="cols"><div class="colL"><div class="board"><div class="dayhea
 D.sites.forEach(function(s,i){
   var firm=s.d.filter(function(d){return d.ld>=0&&d.ld<=MAXLD;}),cells="",pd={};
   siteNt(s.n).forEach(function(n){var x=ntDays(n);for(var k in x)pd[k]=1;});
-  firm.forEach(function(d){var k=vcls(d.v);var xh=d.xc?d.xc.hours:0,mh=d.met?d.met.hours:0,W=wn(d),lab=d.v==='no'?'':cellTxt(d).replace('?','');cells+='<div class="dc v-'+k+(d.ld>7?' out':'')+(pd[dIso(d)]?' perm':'')+'" onclick="pwOpen(event,'+i+','+d.ld+')" title="'+d.wd+' '+d.dd+': XCWeather '+xh+' good hours, Met Office '+mh+'">'+'<span class="lab">'+lab+'</span><span class="bars"><i class="'+(xh>=W.need?'f':'')+'" style="height:'+Math.min(100,Math.round(xh/W.n*100))+'%"></i><i class="'+(mh>=W.need?'f':'')+'" style="height:'+Math.min(100,Math.round(mh/W.n*100))+'%"></i></span></div>';});
+  firm.forEach(function(d){var k=vcls(d.v);var xh=d.xc?d.xc.hours:0,mh=d.met?d.met.hours:0,W=wn(d),lab=d.v==='no'?'':cellTxt(d).replace('?','');cells+='<div class="dc v-'+k+(d.ld>7?' out':'')+(pd[dIso(d)]?' perm':'')+'" onclick="pwOpen(event,'+i+','+d.ld+')" title="'+d.wd+' '+d.dd+': XCWeather '+xh+' good hours, Met Office '+mh+(d.mc?', '+d.mc[0]+' of '+d.mc[1]+' models say full day':'')+'">'+'<span class="lab">'+lab+'</span><span class="bars"><i class="'+(xh>=W.need?'f':'')+'" style="height:'+Math.min(100,Math.round(xh/W.n*100))+'%"></i><i class="'+(mh>=W.need?'f':'')+'" style="height:'+Math.min(100,Math.round(mh/W.n*100))+'%"></i></span></div>';});
   html+='<div class="card" id="card'+i+'"><div class="chead" onclick="pwTog('+i+')"><div><div class="cname">'+s.n+(siteNt(s.n).length?'<span class="nbadge">NOTAM</span>':'')+'</div><span class="csea">faces '+s.fc+'</span></div><div class="strip7">'+cells+'</div><span class="chev"></span></div><div class="panel" id="panel'+i+'"></div></div>';
 });
 html+='</div></div><div class="colR" id="side"></div></div>';
@@ -324,7 +329,8 @@ function winBlock(s,day){
   if((day.v==='go'||day.v==='wet')&&day.ec&&!day.ec.go)msg+=' ECMWF is the lone holdout — logged.';
   var conf='<div class="blk"><div class="blkh" style="display:block">the two apps you check — plus a silent watcher</div><div class="conf">'
    +mrow('XC (GFS)',day.xc,false)+mrow('Met Office',day.met,false)+mrow('ECMWF',day.ec,true)
-   +'<div style="color:#8a8170;margin-top:6px">'+msg+'</div></div></div>';
+   +'<div style="color:#8a8170;margin-top:6px">'+msg+'</div>'
+   +(day.mc?'<div class="mcl">'+mcTxt(day.mc,true)+'</div>':'')+'</div></div>';
   return sum+tbl+conf;
 }
 function panelHTML(i){

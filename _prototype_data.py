@@ -83,6 +83,13 @@ def main():
     today = gen.date()
     out = {"g": gen.strftime("%a %-d %b, %H:%M"), "src": B.truesrc.stamp(), "th": B.TH, "sites": [], "best": None, "outlook": []}
     allbest = []
+    # how many of the seven free models call a full day, with their measured track record (src_models.py)
+    try:
+        import src_models
+        MC, MCR = src_models.pull(B.SITES), src_models.rates()
+    except Exception as e:
+        print("models line skipped:", e)
+        MC, MCR = {}, {}
     for s in B.SITES:
         face = B.face_for(s)
         per = B.truesrc.overlay(B.pull(s["lat"], s["lon"]), s["name"])
@@ -131,6 +138,11 @@ def main():
                    "met": m.get("ukmo_seamless", {"hours": 0, "go": False}),
                    "ec": m.get("ecmwf_ifs025", {"hours": 0, "go": False}),
                    "win": rec["win"]}
+            mc = MC.get(s["name"], {}).get(dt)
+            if mc and mc["of"]:
+                rt = src_models.rate_for(MCR, rec["lead"], mc["k"]) if rec["lead"] <= 5 else None
+                # [models saying full day, models reaching this day, their names, % that came true, days behind it]
+                row["mc"] = [mc["k"], mc["of"], mc["yes"], rt[0] if rt else None, rt[1] if rt else None]
             if 0 <= rec["lead"] <= (B.TH["outlook_days"] - 1 if B.truesrc.enabled() else B.TH["firm_days"]):
                 row["det"] = detmap.get(dt)
                 if metmap.get(dt):
@@ -199,7 +211,8 @@ def main():
                     continue
                 day = next((d for d in s["d"] if d["dd"] == dt_.strftime("%-d %b")), None)
                 rows.append({"b": s["n"], "p": o["p"], "p6": o["p6"], "lo": o["lo"], "hi": o["hi"], "by": o["by"],
-                             "xc": day["xc"]["hours"] if day else None, "met": day["met"]["hours"] if day else None})
+                             "xc": day["xc"]["hours"] if day else None, "met": day["met"]["hours"] if day else None,
+                             "mc": day.get("mc") if day else None})
             rows.sort(key=lambda r: (-r["p"], -r["p6"], r["b"]))
             wk["days"].append({"date": wd_, "name": dt_.strftime("%A %-d %B"), "apply": ap.strftime("%A"),
                                "apply_in": (ap - today).days, "rows": rows})
