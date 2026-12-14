@@ -275,6 +275,7 @@ function gamesCard() {
 }
 
 function surveyForm(g) {
+  if (g.there === 0 && !DRAFT[g.id]) return `<p class="muted">You said you weren't at ${esc(g.beach)}.</p><button class="ghost small" data-edit="${g.id}">Change it</button>`;
   if (g.report && !g.spot && !DRAFT[g.id]) {   // an answer from the old 2-hour form
     const slots = Object.entries(g.report).map(([s, v]) => `${hh(+s)} ${WORDS[v]}`).join(" · ") + (g.rain ? " · " + RAIN[g.rain] : "");
     return `<p class="ok">Thanks, your report is in.</p><p class="muted">${esc(slots)}</p><button class="ghost small" data-edit="${g.id}">Change it</button>`;
@@ -285,7 +286,13 @@ function surveyForm(g) {
   }
   const d = DRAFT[g.id] || (DRAFT[g.id] = windDraft(g));
   const fc = fcFor(g);
-  let h = `<p class="muted" style="margin-top:6px">Put in the wind and gusts you had, hour by hour. Rough numbers are fine. It teaches the forecast how ${esc(g.beach)} really flies.</p>
+  let h = "";
+  if (g.past) {   // after the game, everyone is asked: were you there?
+    h += `<p style="margin-top:8px"><b>Were you at ${esc(g.beach)} on ${esc(g.nice)}?</b></p>${chips(g.id, "there", { y: "Yes, I was there", n: "No" })}`;
+    if (d.there === null) return h;
+    if (d.there === "n") return h + `<div class="row" style="margin-top:10px"><button data-wsend="${g.id}">Send</button></div><div class="err" id="serr${g.id}"></div>`;
+  }
+  h += `<p class="muted" style="margin-top:6px">Put in the wind and gusts you had, hour by hour. Rough numbers are fine. It teaches the forecast how ${esc(g.beach)} really flies.</p>
     <p style="margin-top:8px"><b>Did you fly?</b></p><div class="seg"><button data-flew="${g.id}" data-v="1" class="${d.flew === 1 ? "on good" : ""}">Yes</button><button data-flew="${g.id}" data-v="0" class="${d.flew === 0 ? "on" : ""}">No</button></div>`;
   if (d.flew === 0) h += `<p style="margin-top:12px"><b>Was it the wind?</b></p>${chips(g.id, "why", WHY)}`;
   if (d.flew === 1) {
@@ -310,7 +317,8 @@ function surveyForm(g) {
 
 function windDraft(g) {
   const sp = g.spot || {};
-  return { flew: g.spot || g.report ? (g.flew === 0 ? 0 : 1) : null, h: JSON.parse(JSON.stringify(g.obs || {})),
+  return { there: g.there === 1 ? "y" : g.there === 0 ? "n" : g.spot || g.report ? "y" : null,
+    flew: g.spot || g.report ? (g.flew === 0 ? 0 : 1) : null, h: JSON.parse(JSON.stringify(g.obs || {})),
     blow: sp.blow || null, shape: [...(sp.shape || [])], how: sp.how || null, why: sp.why || null, note: g.note || "" };
 }
 function chips(gid, key, opts, multi) {
@@ -390,8 +398,15 @@ function adminCard() {
   h += `<p style="margin-top:12px"><b>Games</b></p><table><tr><th>Day</th><th>Going</th><th>Flew / reports</th><th></th></tr>${ADMIN.games.map((g) =>
     `<tr><td>${esc(g.beach)}<br><span class="muted">${esc(g.date)}${g.ref ? " · " + esc(g.ref) : ""}</span></td><td>${g.n_going}<br><span class="muted">${esc(g.who_going.join(", "))}</span></td><td>${g.n_flew} / ${g.n_reports}<br><span class="muted">${esc(g.who_flew.join(", "))}</span></td>
      <td style="text-align:right;white-space:nowrap"><button class="ghost small" data-ask="${g.id}">Ask now</button> <button class="ghost small" data-del="${g.id}">Delete</button></td></tr>`).join("")}</table>`;
-  for (const g of ADMIN.games.filter((x) => x.wind && x.wind.length)) {   // everyone's hour-by-hour wind answers
-    h += `<p style="margin-top:14px"><b>Wind answers: ${esc(g.beach)}, ${esc(g.date)}</b> <span class="muted">wind / <span style="color:var(--rani)">gusts</span> mph</span></p>${g.wind.map((r) => {
+  const okNames = ADMIN.members.filter((m) => m.status === "ok").map((m) => m.name);
+  for (const g of ADMIN.games.filter((x) => (x.wind && x.wind.length) || (x.who_there || []).length || (x.who_not_there || []).length)) {
+    const told = new Set([...(g.who_there || []), ...(g.who_not_there || [])]), none = okNames.filter((n) => !told.has(n));
+    h += `<p style="margin-top:14px"><b>After the game: ${esc(g.beach)}, ${esc(g.date)}</b></p>
+      <p class="muted" style="margin:0 0 4px"><b style="color:var(--parrot)">Were there (${g.who_there.length}):</b> ${esc(g.who_there.join(", ") || "none yet")}</p>
+      <p class="muted" style="margin:0 0 4px"><b>Not there (${g.who_not_there.length}):</b> ${esc(g.who_not_there.join(", ") || "none")}</p>
+      <p class="muted" style="margin:0 0 6px"><b>No answer yet (${none.length}):</b> ${esc(none.join(", ") || "none")}</p>`;
+    if (!g.wind.length) continue;
+    h += `<p style="margin-top:8px"><b>Wind answers</b> <span class="muted">wind / <span style="color:var(--rani)">gusts</span> mph</span></p>${g.wind.map((r) => {
       const hrs = Object.keys(r.hours).map(Number).sort((a, b) => a - b);
       const about = [r.why ? "Didn't fly: " + (WHY[r.why] || r.why).toLowerCase() : "", BLOW[r.blow], (r.shape || "").split(",").filter(Boolean).map((k) => SHAPE[k]).join(", "), HOW[r.how]].filter(Boolean).join(" · ");
       return `<div class="game"><div class="gt">${esc(r.name)}</div>${about ? `<div class="muted">${esc(about)}</div>` : ""}${hrs.length ? `<div style="font-size:14px;margin-top:4px">${hrs.map((x) =>
@@ -468,7 +483,7 @@ function wire() {
   });
   on("[data-go]", (b) => busy(b, null, async () => { ME = await api("going", { game: +b.dataset.go, going: +b.dataset.v }); render(); }));
   const keep = () => { const y = scrollY; render(); scrollTo(0, y); };   // re-draw without jumping the page
-  on("[data-edit]", (b) => { const g = ME.games.find((x) => x.id === +b.dataset.edit); DRAFT[g.id] = windDraft(g); if (DRAFT[g.id].flew === null) DRAFT[g.id].flew = g.flew === 0 ? 0 : 1; keep(); });
+  on("[data-edit]", (b) => { const g = ME.games.find((x) => x.id === +b.dataset.edit); DRAFT[g.id] = windDraft(g); keep(); });
   // the hour-by-hour wind form
   const above = (g, d, hr) => {   // nearest hour filled in above this one, else what the Met Office said, else 12 / 20
     const i = g.hours.indexOf(hr);
@@ -484,11 +499,14 @@ function wire() {
     if (b.dataset.multi) d[k] = d[k].includes(v) ? d[k].filter((x) => x !== v) : d[k].concat(v); else d[k] = d[k] === v ? null : v; keep(); });
   document.querySelectorAll("[data-wnote]").forEach((el) => el.addEventListener("input", () => { DRAFT[+el.dataset.wnote].note = el.value; }));
   on("[data-wsend]", (b) => busy(b, $("#serr" + b.dataset.wsend), async () => {
-    const id = +b.dataset.wsend, d = DRAFT[id];
+    const id = +b.dataset.wsend, d = DRAFT[id], g = ME.games.find((x) => x.id === id);
+    if (g.past && d.there === null) throw new Error("Tap whether you were there.");
+    if (g.past && d.there === "n") { ME = await api("report", { game: id, there: 0 }); delete DRAFT[id]; keep(); return; }
+    if (d.flew === null) throw new Error("Tap whether you flew.");
     if (d.flew === 0 && !d.why) throw new Error("Tap whether it was the wind.");
     if (d.flew === 1 && !Object.keys(d.h).length) throw new Error("Put in the wind and gusts for at least one hour.");
     if (d.flew === 1 && !d.blow) throw new Error("Tap which way it was blowing.");
-    ME = await api("report", { game: id, flew: d.flew, hours: d.flew === 1 ? d.h : {}, blow: d.blow, shape: d.shape, how: d.how,
+    ME = await api("report", { game: id, there: g.past ? 1 : undefined, flew: d.flew, hours: d.flew === 1 ? d.h : {}, blow: d.blow, shape: d.shape, how: d.how,
       why: d.why, note: d.flew === 1 ? d.note || "" : "" });
     delete DRAFT[id]; keep();
   }));

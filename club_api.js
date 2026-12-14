@@ -38,6 +38,9 @@ const SCHEMA = [
   // ...and about their spot: which way it blew, what around them changed it, how they got the numbers, why they didn't fly
   `CREATE TABLE IF NOT EXISTS wind_spot (game_id INTEGER, member_id INTEGER, blow TEXT, shape TEXT, how TEXT, why TEXT,
      created TEXT, PRIMARY KEY (game_id, member_id))`,
+  // after a game: was the member actually there (1) or not (0). "going" is what they said BEFORE the game.
+  `CREATE TABLE IF NOT EXISTS attended (game_id INTEGER, member_id INTEGER, there INTEGER, updated TEXT,
+     PRIMARY KEY (game_id, member_id))`,
   `CREATE TABLE IF NOT EXISTS inbox (id INTEGER PRIMARY KEY, member_id INTEGER, kind TEXT, game_id INTEGER,
      title TEXT, body TEXT, url TEXT, created TEXT)`,
   `CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT)`,
@@ -389,8 +392,9 @@ async function tick(db, env, origin) {
     await db.prepare("UPDATE games SET survey_sent = 1 WHERE id = ?").bind(g.id).run();
     const going = (await db.prepare("SELECT member_id FROM going WHERE game_id = ? AND going = 1").bind(g.id).all())
       .results.map((r) => r.member_id).filter((id) => members.includes(id));
-    out.surveys.push({ game: g.id, ...(await notify(db, going.length ? going : members, "survey", g.id,
-      `How was the wind at ${g.beach}?`, "Put in the wind and gusts you had, hour by hour. It teaches the forecast.", `/club#s${g.id}`)) });
+    // everyone is asked: the form starts with "were you there?", so people who never tapped "I'm going" are counted too
+    out.surveys.push({ game: g.id, going: going.length, ...(await notify(db, members, "survey", g.id,
+      `Were you at ${g.beach}, ${niceDate(g.date)}?`, "Tap to say, and if you were, how the wind was hour by hour.", `/club#s${g.id}`)) });
   }
   return out;
 }
@@ -418,6 +422,8 @@ async function meView(db, w) {
   const obs = {}, spot = {};
   for (const r of (await db.prepare("SELECT game_id, hour, wind, gust FROM wind_obs WHERE member_id = ?").bind(w.member.id).all()).results)
     (obs[r.game_id] = obs[r.game_id] || {})[r.hour] = { w: r.wind, g: r.gust };
+  const att = Object.fromEntries((await db.prepare("SELECT game_id, there FROM attended WHERE member_id = ?").bind(w.member.id).all())
+    .results.map((r) => [r.game_id, r.there]));
   for (const r of (await db.prepare("SELECT * FROM wind_spot WHERE member_id = ?").bind(w.member.id).all()).results)
     spot[r.game_id] = { blow: r.blow, shape: r.shape ? r.shape.split(",") : [], how: r.how, why: r.why };
   return {
@@ -429,6 +435,7 @@ async function meView(db, w) {
       going: mine[g.id] ? mine[g.id].going : null, flew: mine[g.id] ? mine[g.id].flew : null,
       rain: mine[g.id] ? mine[g.id].rain : null, report: rep[g.id] || null,
       hours: hoursFor(g), obs: obs[g.id] || null, spot: spot[g.id] || null, note: mine[g.id] ? mine[g.id].note || "" : "",
+      there: g.id in att ? att[g.id] : null,
     })),
   };
 }
@@ -479,6 +486,10 @@ async function adminView(db) {
     for (const r of (await db.prepare("SELECT member_id, hour, wind, gust FROM wind_obs WHERE game_id = ? ORDER BY hour").bind(g.id).all()).results)
       if (wa[r.member_id]) wa[r.member_id].hours[r.hour] = [r.wind, r.gust];
     g.wind = Object.values(wa);
+    const at = (await db.prepare(`SELECT a.there, m.name FROM attended a JOIN members m ON m.id = a.member_id
+        WHERE a.game_id = ? ORDER BY m.name`).bind(g.id).all()).results;
+    g.who_there = at.filter((r) => r.there === 1).map((r) => r.name);
+    g.who_not_there = at.filter((r) => r.there === 0).map((r) => r.name);
   }
   const register = (await registerRows(db)).map((r) => ({ id: r.member_id, full_name: r.full_name, app_name: r.app_name,
     phone: r.phone, area: r.area, postcode: r.postcode, member_no: r.member_no, state: msState(r), pay_ref: r.pay_ref,
@@ -628,6 +639,7 @@ export async function onRequest(ctx) {
       const games = (await db.prepare(`SELECT g.beach, g.date, g.start, g.end,
           (SELECT COUNT(*) FROM going x WHERE x.game_id = g.id AND x.flew = 1) AS flew,
           (SELECT COUNT(*) FROM going x WHERE x.game_id = g.id AND x.flew = 0) AS stayed,
+          (SELECT COUNT(*) FROM attended a WHERE a.game_id = g.id AND a.there = 1) AS attended,
           (SELECT COUNT(*) FROM going x WHERE x.game_id = g.id AND x.rain = 'dry') AS rain_dry,
           (SELECT COUNT(*) FROM going x WHERE x.game_id = g.id AND x.rain = 'light') AS rain_light,
           (SELECT COUNT(*) FROM going x WHERE x.game_id = g.id AND x.rain = 'stopped') AS rain_stopped
@@ -708,6 +720,7 @@ export async function onRequest(ctx) {
         db.prepare("UPDATE reports SET member_id = ? WHERE member_id = ?").bind(-id, id),
         db.prepare("UPDATE wind_obs SET member_id = ? WHERE member_id = ?").bind(-id, id),
         db.prepare("UPDATE wind_spot SET member_id = ? WHERE member_id = ?").bind(-id, id),
+        db.prepare("UPDATE attended SET member_id = ? WHERE member_id = ?").bind(-id, id),
         db.prepare("DELETE FROM members WHERE id = ?").bind(id),
         ms && ms.admitted_at
           ? db.prepare(`UPDATE membership SET left_at = COALESCE(left_at, ?), email = NULL, em_name = NULL, em_rel = NULL,
@@ -734,6 +747,21 @@ export async function onRequest(ctx) {
       const b = await body(req);
       const g = await db.prepare("SELECT * FROM games WHERE id = ?").bind(b.game | 0).first();
       if (!g) return bad("no such game");
+      if (b.there === 0 || b.there === 1) {   // were they at the game at all
+        await db.prepare(`INSERT INTO attended (game_id, member_id, there, updated) VALUES (?,?,?,?)
+            ON CONFLICT(game_id, member_id) DO UPDATE SET there = excluded.there, updated = excluded.updated`)
+          .bind(g.id, w.member.id, b.there, nowIso()).run();
+        if (b.there === 0) {
+          await db.batch([
+            db.prepare(`INSERT INTO going (game_id, member_id, going, flew, updated) VALUES (?,?,0,0,?)
+                ON CONFLICT(game_id, member_id) DO UPDATE SET flew = 0, rain = NULL, note = NULL, updated = excluded.updated`)
+              .bind(g.id, w.member.id, nowIso()),
+            db.prepare("DELETE FROM reports WHERE game_id = ? AND member_id = ?").bind(g.id, w.member.id),
+            db.prepare("DELETE FROM wind_obs WHERE game_id = ? AND member_id = ?").bind(g.id, w.member.id),
+            db.prepare("DELETE FROM wind_spot WHERE game_id = ? AND member_id = ?").bind(g.id, w.member.id)]);
+          return json(await meView(db, w));
+        }
+      }
       const flew = b.flew ? 1 : 0;
       const stmts = [
         db.prepare(`INSERT INTO going (game_id, member_id, going, flew, rain, note, updated) VALUES (?,?,?,?,?,?,?)
@@ -850,7 +878,8 @@ export async function onRequest(ctx) {
             db.prepare("DELETE FROM going WHERE game_id = ?").bind(id),
             db.prepare("DELETE FROM reports WHERE game_id = ?").bind(id),
             db.prepare("DELETE FROM wind_obs WHERE game_id = ?").bind(id),
-            db.prepare("DELETE FROM wind_spot WHERE game_id = ?").bind(id)]);
+            db.prepare("DELETE FROM wind_spot WHERE game_id = ?").bind(id),
+            db.prepare("DELETE FROM attended WHERE game_id = ?").bind(id)]);
           return json(await adminView(db));
         }
         const beach = clean(b.beach, 60), date = clean(b.date, 10);
@@ -864,8 +893,8 @@ export async function onRequest(ctx) {
         const g = await db.prepare("SELECT * FROM games WHERE id = ?").bind(b.game | 0).first();
         if (!g) return bad("no such game");
         await db.prepare("UPDATE games SET survey_sent = 1 WHERE id = ?").bind(g.id).run();
-        const r = await notify(db, await okMembers(db), "survey", g.id, `How was the wind at ${g.beach}?`,
-          "Put in the wind and gusts you had, hour by hour. It teaches the forecast.", `/club#s${g.id}`);
+        const r = await notify(db, await okMembers(db), "survey", g.id, `Were you at ${g.beach}, ${niceDate(g.date)}?`,
+          "Tap to say, and if you were, how the wind was hour by hour.", `/club#s${g.id}`);
         return json({ ...(await adminView(db)), sent: r });
       }
     }
