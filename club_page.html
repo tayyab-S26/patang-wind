@@ -55,6 +55,23 @@ th{color:var(--soft);font-weight:600;border-top:0}
 .hide{display:none}
 @media (max-width:420px){.brand{font-size:15px;line-height:1.15}nav a{padding:6px 8px;font-size:14px}.bar{gap:2px}}
 a{color:var(--blue)}
+/* after-game wind form: hour by hour */
+.wcols,.wr{display:grid;grid-template-columns:48px 1fr 1fr 46px;gap:8px;align-items:center}
+.wcols{font-size:12px;font-weight:700;color:var(--soft);text-transform:uppercase;letter-spacing:.03em;padding:6px 0 4px}
+.wr{padding:9px 0;border-top:1px solid var(--line)}
+.wr .t{font-weight:700;font-size:14px}
+.wr .fcl{grid-column:2 / 5;font-size:12px;color:var(--soft);margin-top:-4px}
+.wstep{display:flex;align-items:center;border:1px solid var(--line);border-radius:10px;overflow:hidden;height:40px;background:#fff}
+.wstep button{background:#f4f7fb;color:var(--ink);padding:0;width:34px;height:40px;border-radius:0;font-size:18px;font-weight:700}
+.wstep span{flex:1;text-align:center;font-weight:700}
+.wr.empty .wstep span{color:#b7c2d4}
+.wstep.gu span{color:var(--rani)}
+.wsame{background:#fff;color:var(--soft);border:1px solid var(--line);padding:0;height:40px;font-size:12px;font-weight:600}
+.wclr{background:none;color:var(--soft);border:0;padding:0;font-size:12px;text-decoration:underline;font-weight:600}
+.wleg{display:flex;gap:12px;flex-wrap:wrap;font-size:12px;color:var(--soft);margin-top:4px}
+.wleg i{display:inline-block;width:16px;height:3px;border-radius:2px;vertical-align:middle;margin-right:5px}
+.wchart text{font:11px system-ui,sans-serif;fill:#5b6b86}
+.seg button.on.pick{background:var(--parrot);border-color:var(--parrot);color:#fff}
 .tick{display:flex;gap:10px;align-items:flex-start;font-weight:400;font-size:15px;margin:10px 0}
 .tick input{width:22px;height:22px;flex:none;margin:1px 0 0}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:0 10px}@media (max-width:420px){.two{grid-template-columns:1fr}}
@@ -74,6 +91,12 @@ const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<
 const AREAS = ["Birmingham", "Dudley", "Derby", "Northampton", "Luton", "East London", "South-west London", "Somewhere else"];
 const WORDS = { none: "No wind", light: "Too light", good: "Good", strong: "Too strong", gusty: "Too gusty", onshore: "Onshore / cross" };
 const RAIN = { dry: "Dry", light: "Some rain, still flew", stopped: "Rain stopped us" };
+// the hour-by-hour wind form (from 14 Dec 2026)
+const BLOW = { sea: "From the sea", along: "Along the beach", land: "From the land, behind us" };
+const SHAPE = { trees: "Trees behind us", buildings: "Buildings behind us", dunes: "Dunes or sea wall", open: "Open, nothing around" };
+const HOW = { meter: "Wind meter", app: "Live wind app on the day", feel: "By feel" };
+const WHY = { none: "No wind", light: "Too light", strong: "Too strong", gusty: "Too gusty", other: "Not the wind" };
+let FC = {};   // month -> the forecast our site published each morning (club/fc/YYYY-MM.json)
 let ME = null, ADMIN = null, BRAIN = null, DRAFT = {}, NOTAMS = null, NVIEW = "site";
 let MS = null, MSOPEN = false, MSDRAFT = null;
 const UKFA_FORM = false;   // membership form + register hidden for now (his call, 7 Dec); set true to switch them on
@@ -107,6 +130,10 @@ const hh = (h) => (h % 12 || 12) + (h < 12 ? "am" : "pm");
 async function load() {
   try { ME = await api("me"); } catch (e) { $("#app").innerHTML = `<div class="card"><p>${esc(e.message)}</p></div>`; return; }
   try { BRAIN = await (await fetch("/brain.json", { cache: "no-store" })).json(); } catch (e) { BRAIN = null; }
+  const months = [...new Set((ME.games || []).filter((g) => g.past || g.today).map((g) => g.date.slice(0, 7)))];
+  await Promise.all(months.filter((mo) => !(mo in FC)).map(async (mo) => {
+    try { FC[mo] = await (await fetch(`/club/fc/${mo}.json`, { cache: "no-store" })).json(); } catch (e) { FC[mo] = null; }
+  }));
   if (UKFA_FORM && ME.member && ME.member.status !== "blocked") { try { MS = await api("membership"); } catch (e) { MS = null; } }
   if (ME.member && ME.member.admin_here) { try { ADMIN = await api("admin"); } catch (e) { ADMIN = null; } }
   render();
@@ -248,25 +275,85 @@ function gamesCard() {
 }
 
 function surveyForm(g) {
-  if (g.report && !DRAFT[g.id]) {
+  if (g.report && !g.spot && !DRAFT[g.id]) {   // an answer from the old 2-hour form
     const slots = Object.entries(g.report).map(([s, v]) => `${hh(+s)} ${WORDS[v]}`).join(" · ") + (g.rain ? " · " + RAIN[g.rain] : "");
     return `<p class="ok">Thanks, your report is in.</p><p class="muted">${esc(slots)}</p><button class="ghost small" data-edit="${g.id}">Change it</button>`;
   }
-  if (g.flew === 0 && !DRAFT[g.id]) return `<p class="muted">You said you didn't fly.</p><button class="ghost small" data-edit="${g.id}">Change it</button>`;
-  const d = DRAFT[g.id] || (DRAFT[g.id] = { flew: g.report ? 1 : null, slots: { ...(g.report || {}) }, rain: g.rain });
-  let h = `<p style="margin-top:8px"><b>Did you fly?</b></p><div class="seg"><button data-flew="${g.id}" data-v="1" class="${d.flew === 1 ? "on good" : ""}">Yes</button><button data-flew="${g.id}" data-v="0" class="${d.flew === 0 ? "on" : ""}">No</button></div>`;
-  if (d.flew === 1) {
-    h += `<p style="margin-top:12px"><b>How was the wind?</b> <span class="muted">One tap per time. Skip times you weren't there.</span></p>`;
-    for (const s of g.slots) {
-      h += `<div class="slot"><b>${hh(s)}–${hh(s + 2)}</b><div class="seg">${Object.keys(WORDS).map((v) =>
-        `<button data-slot="${g.id}" data-s="${s}" data-v="${v}" class="${d.slots[s] === v ? "on " + v : ""}">${WORDS[v]}</button>`).join("")}</div></div>`;
-    }
-    h += `<p style="margin-top:12px"><b>Rain?</b></p><div class="seg">${Object.keys(RAIN).map((v) =>
-      `<button data-rain="${g.id}" data-v="${v}" class="${d.rain === v ? "on good" : ""}">${RAIN[v]}</button>`).join("")}</div>`;
-    h += `<label for="note${g.id}">Anything else? <span class="muted">(optional)</span></label><textarea id="note${g.id}" maxlength="300" placeholder="e.g. strong gusts after 2pm, wind turned onshore at 3">${esc(d.note || "")}</textarea>`;
+  if (g.spot && !DRAFT[g.id]) {
+    if (g.flew === 0) return `<p class="muted">You didn't fly${g.spot.why ? ": " + esc(WHY[g.spot.why].toLowerCase()) : ""}.</p><button class="ghost small" data-edit="${g.id}">Change it</button>`;
+    return `<p class="ok">Thanks, your wind report is in.</p>${windSummary(g, g.obs || {})}<button class="ghost small" data-edit="${g.id}">Change it</button>`;
   }
-  if (d.flew !== null) h += `<div class="row" style="margin-top:10px"><button data-send="${g.id}">Send</button></div><div class="err" id="serr${g.id}"></div>`;
+  const d = DRAFT[g.id] || (DRAFT[g.id] = windDraft(g));
+  const fc = fcFor(g);
+  let h = `<p class="muted" style="margin-top:6px">Put in the wind and gusts you had, hour by hour. Rough numbers are fine. It teaches the forecast how ${esc(g.beach)} really flies.</p>
+    <p style="margin-top:8px"><b>Did you fly?</b></p><div class="seg"><button data-flew="${g.id}" data-v="1" class="${d.flew === 1 ? "on good" : ""}">Yes</button><button data-flew="${g.id}" data-v="0" class="${d.flew === 0 ? "on" : ""}">No</button></div>`;
+  if (d.flew === 0) h += `<p style="margin-top:12px"><b>Was it the wind?</b></p>${chips(g.id, "why", WHY)}`;
+  if (d.flew === 1) {
+    h += `<p style="margin-top:14px"><b>Hour by hour</b></p><p class="muted">Tap + or − on the first hour, then <b>Same</b> down the list and change only the hours that moved. Leave hours you weren't flying blank.</p>
+      <div class="wcols"><span></span><span>Wind mph</span><span>Gusts mph</span><span></span></div>`;
+    for (const hr of g.hours) {
+      const v = d.h[hr], f = fc && fc.met[hr], x = fc && fc.xc[hr];
+      const step = (k, cls) => `<div class="wstep ${cls}"><button data-wst="${g.id}" data-h="${hr}" data-k="${k}" data-d="-1" aria-label="less">−</button><span>${v ? v[k] : "–"}</span><button data-wst="${g.id}" data-h="${hr}" data-k="${k}" data-d="1" aria-label="more">+</button></div>`;
+      h += `<div class="wr ${v ? "" : "empty"}"><span class="t">${hh(hr)}</span>${step("w", "")}${step("g", "gu")}
+        ${v ? `<button class="wclr" data-wclr="${g.id}" data-h="${hr}">clear</button>` : `<button class="wsame" data-wsame="${g.id}" data-h="${hr}">Same</button>`}
+        ${f || x ? `<span></span><span class="fcl">Forecast: ${f ? `Met Office ${f[0]} / ${f[1]}` : ""}${f && x ? " · " : ""}${x ? `XCWeather ${x[0]} / ${x[1]}` : ""}${f ? " · from " + f[2] : ""}</span>` : ""}</div>`;
+    }
+    if (Object.keys(d.h).length) h += `<p style="margin-top:14px"><b>Your day against the forecast</b></p>${windChart(g.hours, d.h, fc)}`;
+    h += `<p style="margin-top:14px"><b>Which way was it blowing?</b></p>${chips(g.id, "blow", BLOW)}
+      <p style="margin-top:12px"><b>Anything around you that changed the wind?</b> <span class="muted">(tap all that apply)</span></p>${chips(g.id, "shape", SHAPE, true)}
+      <p style="margin-top:12px"><b>How did you get the numbers?</b></p>${chips(g.id, "how", HOW)}
+      <label for="note${g.id}">Anything else about the wind? <span class="muted">(optional)</span></label><textarea id="note${g.id}" data-wnote="${g.id}" maxlength="300" placeholder="e.g. gusts higher in the morning, dropped in the last hour">${esc(d.note || "")}</textarea>`;
+  }
+  if (d.flew !== null) h += `<div class="row" style="margin-top:10px"><button data-wsend="${g.id}">Send</button></div><div class="err" id="serr${g.id}"></div>`;
   return h;
+}
+
+function windDraft(g) {
+  const sp = g.spot || {};
+  return { flew: g.spot || g.report ? (g.flew === 0 ? 0 : 1) : null, h: JSON.parse(JSON.stringify(g.obs || {})),
+    blow: sp.blow || null, shape: [...(sp.shape || [])], how: sp.how || null, why: sp.why || null, note: g.note || "" };
+}
+function chips(gid, key, opts, multi) {
+  const d = DRAFT[gid];
+  return `<div class="seg">${Object.entries(opts).map(([v, l]) => {
+    const on = multi ? d[key].includes(v) : d[key] === v;
+    return `<button data-wch="${gid}" data-key="${key}" data-v="${v}" ${multi ? 'data-multi="1"' : ""} class="${on ? "on pick" : ""}">${esc(l)}</button>`; }).join("")}</div>`;
+}
+function fcFor(g) {   // what our forecast said that morning for this beach and day: {met, xc} keyed by UK hour -> [wind, gust, from]
+  const day = ((FC[g.date.slice(0, 7)] || {})[g.date] || {})[g.beach];
+  const run = day && (day.d0 || day.d1);
+  if (!run) return null;
+  const pts = "N NNE NE ENE E ESE SE SSE S SSW SW WSW W WNW NW NNW".split(" ");
+  const pick = (rows) => Object.fromEntries((rows || []).filter((r) => r[1] !== null).map((r) => [r[0], [r[1], r[2], r[3] === null ? "?" : pts[Math.round(r[3] / 22.5) % 16]]]));
+  return { met: pick(run.met), xc: pick(run.xc) };
+}
+function windChart(hours, mine, fc) {
+  const W = 340, H = 170, L = 26, R = 16, T = 10, B = 22, n = Math.max(2, hours.length);
+  const x = (i) => L + i * (W - L - R) / (n - 1), y = (v) => T + (H - T - B) * (1 - Math.min(v, 40) / 40);
+  const line = (pts, col, dash, w) => pts.length > 1 ? `<polyline fill="none" stroke="${col}" stroke-width="${w}" ${dash ? `stroke-dasharray="${dash}"` : ""} points="${pts.join(" ")}"/>` : "";
+  const runs = (k) => { const out = []; let cur = []; hours.forEach((h, i) => { if (mine[h]) cur.push(`${x(i)},${y(mine[h][k])}`); else { out.push(cur); cur = []; } }); out.push(cur); return out; };
+  const fcl = (src, k, col, dash) => fc ? line(hours.map((h, i) => fc[src][h] ? `${x(i)},${y(fc[src][h][k])}` : null).filter(Boolean), col, dash, 1.5) : "";
+  let s = `<svg class="wchart" viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Your wind and gusts against the forecast">`;
+  for (const v of [0, 10, 20, 30, 40]) s += `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="#e6ecf5"/><text x="${L - 4}" y="${y(v) + 4}" text-anchor="end">${v}</text>`;
+  hours.forEach((h, i) => { if (i % 2 === 0 || i === hours.length - 1) s += `<text x="${x(i)}" y="${H - 6}" text-anchor="${i === hours.length - 1 ? "end" : i === 0 ? "start" : "middle"}">${hh(h)}</text>`; });
+  s += fcl("met", 0, "#7aa6e8", "4 3") + fcl("met", 1, "#f2a3bb", "4 3") + fcl("xc", 0, "#b9c6da", "2 3") + fcl("xc", 1, "#d9c2cb", "2 3");
+  for (const p of runs("w")) s += line(p, "#1f6fd1", "", 3);
+  for (const p of runs("g")) s += line(p, "#e0245e", "", 3);
+  hours.forEach((h, i) => { if (mine[h]) s += `<circle cx="${x(i)}" cy="${y(mine[h].w)}" r="3.5" fill="#1f6fd1"/><circle cx="${x(i)}" cy="${y(mine[h].g)}" r="3.5" fill="#e0245e"/>`; });
+  return s + `</svg><div class="wleg"><span><i style="background:#1f6fd1"></i>Your wind</span><span><i style="background:#e0245e"></i>Your gusts</span>${fc ? `
+    <span><i style="background:repeating-linear-gradient(90deg,#7aa6e8 0 4px,transparent 4px 7px)"></i>Met Office</span>
+    <span><i style="background:repeating-linear-gradient(90deg,#b9c6da 0 2px,transparent 2px 5px)"></i>XCWeather</span>` : ""}</div>`;
+}
+function windSummary(g, mine) {
+  const hs = g.hours.filter((h) => mine[h]);
+  if (!hs.length) return "";
+  const fc = fcFor(g), avg = (f) => Math.round(hs.reduce((a, h) => a + f(h), 0) / hs.length);
+  const have = (src) => fc && hs.every((h) => fc[src][h]);
+  let t = `You had about <b>${avg((h) => mine[h].w)} mph</b> gusting <b>${avg((h) => mine[h].g)}</b>.`;
+  if (have("met")) t += ` Met Office said ${avg((h) => fc.met[h][0])} gusting ${avg((h) => fc.met[h][1])}`;
+  if (have("xc")) t += `${have("met") ? "," : " "} XCWeather ${avg((h) => fc.xc[h][0])} gusting ${avg((h) => fc.xc[h][1])}`;
+  if (have("met") || have("xc")) t += ".";
+  return `<p style="margin-top:6px">${t}</p>${windChart(g.hours, mine, fc)}`;
 }
 
 function statsCard() {
@@ -303,6 +390,13 @@ function adminCard() {
   h += `<p style="margin-top:12px"><b>Games</b></p><table><tr><th>Day</th><th>Going</th><th>Flew / reports</th><th></th></tr>${ADMIN.games.map((g) =>
     `<tr><td>${esc(g.beach)}<br><span class="muted">${esc(g.date)}${g.ref ? " · " + esc(g.ref) : ""}</span></td><td>${g.n_going}<br><span class="muted">${esc(g.who_going.join(", "))}</span></td><td>${g.n_flew} / ${g.n_reports}<br><span class="muted">${esc(g.who_flew.join(", "))}</span></td>
      <td style="text-align:right;white-space:nowrap"><button class="ghost small" data-ask="${g.id}">Ask now</button> <button class="ghost small" data-del="${g.id}">Delete</button></td></tr>`).join("")}</table>`;
+  for (const g of ADMIN.games.filter((x) => x.wind && x.wind.length)) {   // everyone's hour-by-hour wind answers
+    h += `<p style="margin-top:14px"><b>Wind answers: ${esc(g.beach)}, ${esc(g.date)}</b> <span class="muted">wind / <span style="color:var(--rani)">gusts</span> mph</span></p>${g.wind.map((r) => {
+      const hrs = Object.keys(r.hours).map(Number).sort((a, b) => a - b);
+      const about = [r.why ? "Didn't fly: " + (WHY[r.why] || r.why).toLowerCase() : "", BLOW[r.blow], (r.shape || "").split(",").filter(Boolean).map((k) => SHAPE[k]).join(", "), HOW[r.how]].filter(Boolean).join(" · ");
+      return `<div class="game"><div class="gt">${esc(r.name)}</div>${about ? `<div class="muted">${esc(about)}</div>` : ""}${hrs.length ? `<div style="font-size:14px;margin-top:4px">${hrs.map((x) =>
+        `<span style="white-space:nowrap">${hh(x)} <b>${r.hours[x][0]}</b>/<b style="color:var(--rani)">${r.hours[x][1]}</b></span>`).join(" · ")}</div>` : ""}${r.note ? `<div class="muted" style="margin-top:4px">“${esc(r.note)}”</div>` : ""}</div>`; }).join("")}`;
+  }
   const active = ADMIN.members.filter((m) => m.status !== "pending");
   h += `<p style="margin-top:12px"><b>Members (${active.filter((m) => m.status === "ok").length})</b></p><table><tr><th>Name</th><th>Phones</th><th>Said going / flew / surveys</th><th></th></tr>${active.map((m) =>
     `<tr><td>${esc(m.name)}${m.admin ? '<span class="pill">admin</span>' : ""}${m.status === "blocked" ? '<span class="pill">refused</span>' : ""}<br><span class="muted">${esc(m.area || "")} · <a href="tel:${esc(m.phone)}">${esc(m.phone)}</a></span></td><td>${m.devices}</td><td>${m.said_going} / ${m.flew} / ${m.reports}</td>
@@ -373,9 +467,33 @@ function wire() {
     try { await api("delete-me", {}); location.reload(); } catch (e) { alert(e.message); }
   });
   on("[data-go]", (b) => busy(b, null, async () => { ME = await api("going", { game: +b.dataset.go, going: +b.dataset.v }); render(); }));
-  on("[data-edit]", (b) => { const g = ME.games.find((x) => x.id === +b.dataset.edit); DRAFT[g.id] = { flew: g.flew === 0 ? 0 : 1, slots: { ...(g.report || {}) }, rain: g.rain }; render(); });
+  const keep = () => { const y = scrollY; render(); scrollTo(0, y); };   // re-draw without jumping the page
+  on("[data-edit]", (b) => { const g = ME.games.find((x) => x.id === +b.dataset.edit); DRAFT[g.id] = windDraft(g); if (DRAFT[g.id].flew === null) DRAFT[g.id].flew = g.flew === 0 ? 0 : 1; keep(); });
+  // the hour-by-hour wind form
+  const above = (g, d, hr) => {   // nearest hour filled in above this one, else what the Met Office said, else 12 / 20
+    const i = g.hours.indexOf(hr);
+    for (let j = i - 1; j >= 0; j--) if (d.h[g.hours[j]]) return { ...d.h[g.hours[j]] };
+    const f = fcFor(g); return f && f.met[hr] ? { w: f.met[hr][0], g: f.met[hr][1] } : { w: 12, g: 20 };
+  };
+  const gameOf = (b, k) => ME.games.find((x) => x.id === +b.dataset[k]);
+  on("[data-wst]", (b) => { const g = gameOf(b, "wst"), d = DRAFT[g.id], hr = +b.dataset.h; const v = d.h[hr] || (d.h[hr] = above(g, d, hr));
+    v[b.dataset.k] = Math.max(0, Math.min(b.dataset.k === "w" ? 80 : 90, v[b.dataset.k] + +b.dataset.d)); if (v.g < v.w) v.g = v.w; keep(); });
+  on("[data-wsame]", (b) => { const g = gameOf(b, "wsame"), d = DRAFT[g.id]; d.h[+b.dataset.h] = above(g, d, +b.dataset.h); keep(); });
+  on("[data-wclr]", (b) => { delete DRAFT[+b.dataset.wclr].h[+b.dataset.h]; keep(); });
+  on("[data-wch]", (b) => { const d = DRAFT[+b.dataset.wch], k = b.dataset.key, v = b.dataset.v;
+    if (b.dataset.multi) d[k] = d[k].includes(v) ? d[k].filter((x) => x !== v) : d[k].concat(v); else d[k] = d[k] === v ? null : v; keep(); });
+  document.querySelectorAll("[data-wnote]").forEach((el) => el.addEventListener("input", () => { DRAFT[+el.dataset.wnote].note = el.value; }));
+  on("[data-wsend]", (b) => busy(b, $("#serr" + b.dataset.wsend), async () => {
+    const id = +b.dataset.wsend, d = DRAFT[id];
+    if (d.flew === 0 && !d.why) throw new Error("Tap whether it was the wind.");
+    if (d.flew === 1 && !Object.keys(d.h).length) throw new Error("Put in the wind and gusts for at least one hour.");
+    if (d.flew === 1 && !d.blow) throw new Error("Tap which way it was blowing.");
+    ME = await api("report", { game: id, flew: d.flew, hours: d.flew === 1 ? d.h : {}, blow: d.blow, shape: d.shape, how: d.how,
+      why: d.why, note: d.flew === 1 ? d.note || "" : "" });
+    delete DRAFT[id]; keep();
+  }));
   on("[data-rain]", (b) => { const d = DRAFT[+b.dataset.rain]; d.note = ($("#note" + b.dataset.rain) || {}).value || d.note; d.rain = b.dataset.v; render(); });
-  on("[data-flew]", (b) => { const d = DRAFT[+b.dataset.flew]; d.flew = +b.dataset.v; render(); });
+  on("[data-flew]", (b) => { const d = DRAFT[+b.dataset.flew]; d.flew = +b.dataset.v; keep(); });
   on("[data-slot]", (b) => { const d = DRAFT[+b.dataset.slot], s = +b.dataset.s; d.note = ($("#note" + b.dataset.slot) || {}).value || d.note; d.slots[s] = d.slots[s] === b.dataset.v ? undefined : b.dataset.v; if (!d.slots[s]) delete d.slots[s]; render(); });
   on("[data-send]", (b) => busy(b, $("#serr" + b.dataset.send), async () => {
     const id = +b.dataset.send, d = DRAFT[id];

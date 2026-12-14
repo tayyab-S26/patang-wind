@@ -62,8 +62,8 @@ def snapshot():
     return "%d beach-days banked" % n
 
 
-def _forecast_for(beach, date, slot):
-    """Mean wind, gust and direction the forecast gave for this beach over [slot, slot+2)."""
+def _forecast_for(beach, date, slot, width=2):
+    """Mean wind, gust and direction the forecast gave for this beach over [slot, slot+width)."""
     try:
         book = json.load(open(os.path.join(CLUB, "fc", date[:7] + ".json"), encoding="utf-8"))
     except Exception:
@@ -75,7 +75,7 @@ def _forecast_for(beach, date, slot):
     ms, gs, xs, ys = [], [], 0.0, 0.0
     for model in ("xc", "met"):
         for r in snap.get(model) or []:
-            if slot <= r[0] < slot + 2 and r[1] is not None and r[2] is not None:
+            if slot <= r[0] < slot + width and r[1] is not None and r[2] is not None:
                 ms.append(r[1]); gs.append(r[2])
                 if r[3] is not None:
                     xs += math.cos(math.radians(r[3])); ys += math.sin(math.radians(r[3]))
@@ -128,7 +128,7 @@ def learn(feedback=None):
         except Exception as e:
             return "feedback not reachable (%s), brain kept as it was" % e
     beaches = collections.defaultdict(lambda: {"pts": [], "games": set(), "onshore": 0, "onshore_vs_off": 0,
-                                               "unmatched": 0, "felt": collections.Counter()})
+                                               "unmatched": 0, "felt": collections.Counter(), "meas": []})
     for row in feedback.get("slots", []):
         b = beaches[row["beach"]]
         n = int(row.get("n") or 1)
@@ -145,6 +145,21 @@ def learn(feedback=None):
             continue
         if row["verdict"] in WIND:
             b["pts"].append((f["m"], f["g"], WIND[row["verdict"]], n))
+
+    # the hour-by-hour wind form (from 14 Dec 2026): a member's own numbers for one hour. Each hour is matched to the
+    # forecast for that hour and turned into the same "too light / good / too strong" call the forecast makes, so it
+    # teaches the beach's offset exactly like a tapped answer; the raw numbers are kept to show how far off it was.
+    for row in feedback.get("hourly", []):
+        b = beaches[row["beach"]]
+        wind, gust = float(row["wind"]), float(row["gust"])
+        f = _forecast_for(row["beach"], row["date"], int(row["hour"]), 1)
+        if f is None:
+            b["unmatched"] += 1
+            continue
+        b["games"].add(row["date"])
+        b["felt"][_call(wind, gust)] += 1
+        b["pts"].append((f["m"], f["g"], _call(wind, gust), 1))
+        b["meas"].append((wind, gust, f["m"], f["g"]))
 
     rain = collections.defaultdict(lambda: {"games": 0, "said_wet_forecast_dry": 0, "said_dry_forecast_wet": 0, "agree": 0})
     for g in feedback.get("games", []):
@@ -190,13 +205,20 @@ def learn(feedback=None):
         if b["onshore_vs_off"]:
             says += " %d answer%s said onshore when the forecast said offshore." % (
                 b["onshore_vs_off"], "" if b["onshore_vs_off"] == 1 else "s")
+        meas = None
+        if b["meas"]:
+            k = len(b["meas"])
+            meas = {"hours": k, "wind": round(sum(m[0] for m in b["meas"]) / k, 1), "gust": round(sum(m[1] for m in b["meas"]) / k, 1),
+                    "fc_wind": round(sum(m[2] for m in b["meas"]) / k, 1), "fc_gust": round(sum(m[3] for m in b["meas"]) / k, 1)}
+            says += " Members measured about %d mph gusting %d against a forecast of %d gusting %d (%d hour%s)." % (
+                round(meas["wind"]), round(meas["gust"]), round(meas["fc_wind"]), round(meas["fc_gust"]), k, "" if k == 1 else "s")
         rr = rain.get(name)
         if rr and rr["games"]:
             says += " Rain: forecast right on %d of %d game days." % (rr["agree"], rr["games"])
         out[name] = {"rain": dict(rr) if rr else None, "slots": total + b["onshore"], "games": len(b["games"]), "offset_mph": best_k if active else 0,
                      "best_offset_mph": best_k, "agree_before": round(before, 3), "agree_after": round(best, 3),
                      "active": active, "onshore": b["onshore"], "onshore_vs_forecast_offshore": b["onshore_vs_off"],
-                     "unmatched": b["unmatched"], "felt": dict(b["felt"]), "says": says}
+                     "unmatched": b["unmatched"], "felt": dict(b["felt"]), "measured": meas, "says": says}
     all_beaches = [s["name"] for s in json.load(open(os.path.join(ROOT, "config.json")))["sites"]]
     brain = {"made": datetime.datetime.utcnow().strftime("%Y-%m-%dT%H:%MZ"), "beaches": out, "all_beaches": all_beaches,
              "rule": {"min_answers": MIN_SLOTS, "min_games": MIN_GAMES, "min_gain": MIN_GAIN},
