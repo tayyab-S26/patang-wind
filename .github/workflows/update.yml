@@ -17,6 +17,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: main            # a run queued behind another starts from the newest main, not the commit it was queued on
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -37,7 +39,7 @@ jobs:
               git push && break
               echo "push failed, retrying ($i)"
               sleep 15
-              git pull --rebase
+              git pull --rebase -X theirs   # two runs both rebuilt docs: keep this (newer) run's files
             done
           fi
       - name: Build the club site
