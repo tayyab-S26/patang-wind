@@ -5,7 +5,7 @@
 // so no secret is ever typed anywhere. Pushes carry no payload; the phone asks /api/pending what to show.
 
 const SITE = "https://birmingham-kite-club.pages.dev";
-const CLUB_ARS = ["AR-2026-11172"];          // our CAA permission numbers: a NOTAM carrying one is a club game
+const CLUB_ARS = ["AR-2026-11172", "AR-2026-11372"];          // our CAA permission numbers: a NOTAM carrying one is a club game
 const VERDICTS = ["none", "light", "good", "strong", "gusty", "onshore"];
 const RAINS = ["dry", "light", "stopped"];
 const BLOWS = ["sea", "along", "land"], SHAPES = ["trees", "buildings", "dunes", "open"],
