@@ -96,6 +96,9 @@ const BLOW = { sea: "From the sea", along: "Along the beach", land: "From the la
 const SHAPE = { trees: "Trees behind us", buildings: "Buildings behind us", dunes: "Dunes or sea wall", open: "Open, nothing around" };
 const HOW = { meter: "Wind meter", app: "Live wind app on the day", feel: "By feel" };
 const WHY = { none: "No wind", light: "Too light", strong: "Too strong", gusty: "Too gusty", other: "Not the wind" };
+const AIR = { dry: "Dry, crisp", normal: "Normal", damp: "Damp, heavy" };
+const WET = { none: "None", mist: "Mist or fog", drizzle: "Drizzle", rain: "Rain" };
+const SKY = { sun: "Sunny", mixed: "Sun and cloud", cloud: "Overcast" };
 let FC = {};   // month -> the forecast our site published each morning (club/fc/YYYY-MM.json)
 let ME = null, ADMIN = null, BRAIN = null, DRAFT = {}, NOTAMS = null, NVIEW = "site";
 let MS = null, MSOPEN = false, MSDRAFT = null;
@@ -311,6 +314,9 @@ function surveyForm(g) {
       <p style="margin-top:12px"><b>How did you get the numbers?</b></p>${chips(g.id, "how", HOW)}
       <label for="note${g.id}">Anything else about the wind? <span class="muted">(optional)</span></label><textarea id="note${g.id}" data-wnote="${g.id}" maxlength="300" placeholder="e.g. gusts higher in the morning, dropped in the last hour">${esc(d.note || "")}</textarea>`;
   }
+  if (d.flew !== null) h += `<p style="margin-top:14px"><b>How did the air feel?</b></p>${chips(g.id, "air", AIR)}
+    <p style="margin-top:12px"><b>Any moisture in the air?</b></p>${chips(g.id, "wet", WET)}
+    <p style="margin-top:12px"><b>Sky</b></p>${chips(g.id, "sky", SKY)}`;
   if (d.flew !== null) h += `<div class="row" style="margin-top:10px"><button data-wsend="${g.id}">Send</button></div><div class="err" id="serr${g.id}"></div>`;
   return h;
 }
@@ -319,7 +325,8 @@ function windDraft(g) {
   const sp = g.spot || {};
   return { there: g.there === 1 ? "y" : g.there === 0 ? "n" : g.spot || g.report ? "y" : null,
     flew: g.spot || g.report ? (g.flew === 0 ? 0 : 1) : null, h: JSON.parse(JSON.stringify(g.obs || {})),
-    blow: sp.blow || null, shape: [...(sp.shape || [])], how: sp.how || null, why: sp.why || null, note: g.note || "" };
+    blow: sp.blow || null, shape: [...(sp.shape || [])], how: sp.how || null, why: sp.why || null,
+    air: sp.air || null, wet: sp.wet || null, sky: sp.sky || null, note: g.note || "" };
 }
 function chips(gid, key, opts, multi) {
   const d = DRAFT[gid];
@@ -408,7 +415,7 @@ function adminCard() {
     if (!g.wind.length) continue;
     h += `<p style="margin-top:8px"><b>Wind answers</b> <span class="muted">wind / <span style="color:var(--rani)">gusts</span> mph</span></p>${g.wind.map((r) => {
       const hrs = Object.keys(r.hours).map(Number).sort((a, b) => a - b);
-      const about = [r.why ? "Didn't fly: " + (WHY[r.why] || r.why).toLowerCase() : "", BLOW[r.blow], (r.shape || "").split(",").filter(Boolean).map((k) => SHAPE[k]).join(", "), HOW[r.how]].filter(Boolean).join(" · ");
+      const about = [r.why ? "Didn't fly: " + (WHY[r.why] || r.why).toLowerCase() : "", BLOW[r.blow], (r.shape || "").split(",").filter(Boolean).map((k) => SHAPE[k]).join(", "), HOW[r.how], AIR[r.air] && "Air " + AIR[r.air].toLowerCase(), WET[r.wet] && r.wet !== "none" && WET[r.wet], SKY[r.sky]].filter(Boolean).join(" · ");
       return `<div class="game"><div class="gt">${esc(r.name)}</div>${about ? `<div class="muted">${esc(about)}</div>` : ""}${hrs.length ? `<div style="font-size:14px;margin-top:4px">${hrs.map((x) =>
         `<span style="white-space:nowrap">${hh(x)} <b>${r.hours[x][0]}</b>/<b style="color:var(--rani)">${r.hours[x][1]}</b></span>`).join(" · ")}</div>` : ""}${r.note ? `<div class="muted" style="margin-top:4px">“${esc(r.note)}”</div>` : ""}</div>`; }).join("")}`;
   }
@@ -507,7 +514,7 @@ function wire() {
     if (d.flew === 1 && !Object.keys(d.h).length) throw new Error("Put in the wind and gusts for at least one hour.");
     if (d.flew === 1 && !d.blow) throw new Error("Tap which way it was blowing.");
     ME = await api("report", { game: id, there: g.past ? 1 : undefined, flew: d.flew, hours: d.flew === 1 ? d.h : {}, blow: d.blow, shape: d.shape, how: d.how,
-      why: d.why, note: d.flew === 1 ? d.note || "" : "" });
+      why: d.why, air: d.air, wet: d.wet, sky: d.sky, note: d.flew === 1 ? d.note || "" : "" });
     delete DRAFT[id]; keep();
   }));
   on("[data-rain]", (b) => { const d = DRAFT[+b.dataset.rain]; d.note = ($("#note" + b.dataset.rain) || {}).value || d.note; d.rain = b.dataset.v; render(); });

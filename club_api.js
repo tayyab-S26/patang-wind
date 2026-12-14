@@ -9,7 +9,8 @@ const CLUB_ARS = ["AR-2026-11172"];          // our CAA permission numbers: a NO
 const VERDICTS = ["none", "light", "good", "strong", "gusty", "onshore"];
 const RAINS = ["dry", "light", "stopped"];
 const BLOWS = ["sea", "along", "land"], SHAPES = ["trees", "buildings", "dunes", "open"],
-  HOWS = ["meter", "app", "feel"], WHYS = ["none", "light", "strong", "gusty", "other"];
+  HOWS = ["meter", "app", "feel"], WHYS = ["none", "light", "strong", "gusty", "other"],
+  AIRS = ["dry", "normal", "damp"], WETS = ["none", "mist", "drizzle", "rain"], SKIES = ["sun", "mixed", "cloud"];
 const COOKIE = "kc";
 // iPhone app: Apple team + app id. The signing key is a Cloudflare secret (APNS_KEY = the .p8 text, APNS_KEY_ID), never in this code.
 const APNS_TEAM = "KYZY56K972", APNS_TOPIC = "club.ukfa.app";
@@ -63,6 +64,8 @@ let schemaReady = false;
 async function ensureSchema(db) {
   if (schemaReady) return;
   await db.batch(SCHEMA.map((s) => db.prepare(s)));
+  // columns added after the table first went live (an error here only means the column is already there)
+  for (const c of ["air", "wet", "sky"]) { try { await db.prepare(`ALTER TABLE wind_spot ADD COLUMN ${c} TEXT`).run(); } catch (e) {} }
   schemaReady = true;
 }
 
@@ -425,7 +428,7 @@ async function meView(db, w) {
   const att = Object.fromEntries((await db.prepare("SELECT game_id, there FROM attended WHERE member_id = ?").bind(w.member.id).all())
     .results.map((r) => [r.game_id, r.there]));
   for (const r of (await db.prepare("SELECT * FROM wind_spot WHERE member_id = ?").bind(w.member.id).all()).results)
-    spot[r.game_id] = { blow: r.blow, shape: r.shape ? r.shape.split(",") : [], how: r.how, why: r.why };
+    spot[r.game_id] = { blow: r.blow, shape: r.shape ? r.shape.split(",") : [], how: r.how, why: r.why, air: r.air, wet: r.wet, sky: r.sky };
   return {
     ...base, member: m, devices, today: t.date, stats: await stats(db, w.member.id),
     games: games.map((g) => ({
@@ -479,10 +482,10 @@ async function adminView(db) {
     g.who_flew = (await db.prepare(`SELECT m.name FROM going x JOIN members m ON m.id = x.member_id
         WHERE x.game_id = ? AND x.flew = 1 ORDER BY m.name`).bind(g.id).all()).results.map((r) => r.name);
     const wa = {};
-    for (const r of (await db.prepare(`SELECT s.member_id, COALESCE(m.name, 'Former member') AS name, s.blow, s.shape, s.how, s.why,
+    for (const r of (await db.prepare(`SELECT s.member_id, COALESCE(m.name, 'Former member') AS name, s.blow, s.shape, s.how, s.why, s.air, s.wet, s.sky,
         x.note FROM wind_spot s LEFT JOIN members m ON m.id = s.member_id LEFT JOIN going x ON x.game_id = s.game_id AND x.member_id = s.member_id
         WHERE s.game_id = ? ORDER BY name`).bind(g.id).all()).results)
-      wa[r.member_id] = { name: r.name, blow: r.blow, shape: r.shape, how: r.how, why: r.why, note: r.note || "", hours: {} };
+      wa[r.member_id] = { name: r.name, blow: r.blow, shape: r.shape, how: r.how, why: r.why, air: r.air, wet: r.wet, sky: r.sky, note: r.note || "", hours: {} };
     for (const r of (await db.prepare("SELECT member_id, hour, wind, gust FROM wind_obs WHERE game_id = ? ORDER BY hour").bind(g.id).all()).results)
       if (wa[r.member_id]) wa[r.member_id].hours[r.hour] = [r.wind, r.gust];
     g.wind = Object.values(wa);
@@ -646,7 +649,7 @@ export async function onRequest(ctx) {
           FROM games g ORDER BY g.date`).all()).results;
       const hourly = (await db.prepare(`SELECT g.beach, g.date, o.hour, o.wind, o.gust FROM wind_obs o
           JOIN games g ON g.id = o.game_id ORDER BY g.date, g.beach, o.hour`).all()).results;
-      const spots = (await db.prepare(`SELECT g.beach, g.date, s.blow, s.shape, s.how, s.why FROM wind_spot s
+      const spots = (await db.prepare(`SELECT g.beach, g.date, s.blow, s.shape, s.how, s.why, s.air, s.wet, s.sky FROM wind_spot s
           JOIN games g ON g.id = s.game_id ORDER BY g.date, g.beach`).all()).results;
       return json({ made: nowIso(), slots, games, hourly, spots }, 200, { "access-control-allow-origin": "*" });
     }
@@ -783,11 +786,12 @@ export async function onRequest(ctx) {
           }
         }
         const shape = (Array.isArray(b.shape) ? b.shape : []).filter((x) => SHAPES.includes(x)).join(",");
-        stmts.push(db.prepare(`INSERT INTO wind_spot (game_id, member_id, blow, shape, how, why, created) VALUES (?,?,?,?,?,?,?)
+        stmts.push(db.prepare(`INSERT INTO wind_spot (game_id, member_id, blow, shape, how, why, air, wet, sky, created) VALUES (?,?,?,?,?,?,?,?,?,?)
             ON CONFLICT(game_id, member_id) DO UPDATE SET blow = excluded.blow, shape = excluded.shape, how = excluded.how,
-            why = excluded.why, created = excluded.created`)
+            why = excluded.why, air = excluded.air, wet = excluded.wet, sky = excluded.sky, created = excluded.created`)
           .bind(g.id, w.member.id, flew && BLOWS.includes(b.blow) ? b.blow : null, flew ? shape || null : null,
-            flew && HOWS.includes(b.how) ? b.how : null, !flew && WHYS.includes(b.why) ? b.why : null, nowIso()));
+            flew && HOWS.includes(b.how) ? b.how : null, !flew && WHYS.includes(b.why) ? b.why : null,
+            AIRS.includes(b.air) ? b.air : null, WETS.includes(b.wet) ? b.wet : null, SKIES.includes(b.sky) ? b.sky : null, nowIso()));
       }
       if (flew) {
         const allowed = slotsFor(g);
