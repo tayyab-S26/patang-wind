@@ -102,15 +102,15 @@ const SKY = { sun: "Sunny", mixed: "Sun and cloud", cloud: "Overcast" };
 let FC = {};   // month -> the forecast our site published each morning (club/fc/YYYY-MM.json)
 let ME = null, ADMIN = null, BRAIN = null, DRAFT = {}, NOTAMS = null, NVIEW = "site";
 let MS = null, MSOPEN = false, MSDRAFT = null;
-const UKFA_FORM = false;   // membership form + register hidden for now (his call, 7 Dec); set true to switch them on
+const UKFA_FORM = true;    // membership form + register hidden for now (his call, 7 Dec); set true to switch them on
 const YEARS = ["Under 1 year", "1 to 5 years", "5 to 10 years", "Over 10 years"];
 const TICKS = [
   ["age", "I am 18 or over."],
-  ["articles", 'I have read and agree to the UKFA <a href="/rules#articles" target="_blank">Articles</a> and <a href="/rules#safety" target="_blank">Safety Code</a>.'],
+  ["articles", 'I have read and agree to the UKFA <a href="/rules#safety" target="_blank">Safety Code</a>.'],
   ["guarantee", "I agree to become a member of UK Kite Flying Association."],
   ["risk", "I take part at my own risk and will follow the Safety Lead on the day."],
   ["line", "I will collect all my line and broken kites before I leave the beach."],
-  ["data", "UKFA may keep my details to run the club and its register of members, as the law requires. My contact and emergency details are deleted when I leave."],
+  ["data", "UKFA may keep my details to run the club. My contact and emergency details are deleted when I leave."],
 ];
 
 async function api(path, data) {
@@ -190,14 +190,14 @@ function membershipCard() {
   if (st === "applied") h += `<p><span class="pill applied">Applied ${esc(ukDate(r.agreed_at))}</span></p><p>Thanks, your application is in. Next, pay the fee. ${feeText()}</p><p class="muted">The committee confirms your membership once the fee arrives.</p>`;
   if (st === "paid") h += `<p><span class="pill paid">Fee received</span></p><p>Thanks. The committee will confirm your membership soon.</p>`;
   if (st === "member") h += `<p><span class="pill member">Member no. ${esc(r.member_no)}</span> <span class="muted">since ${esc(ukDate(r.admitted_at))}</span></p>`;
-  if (MS.needs_reagree) h += `<div class="warn">The Articles or Safety Code have changed. Please read them and agree again.</div>`;
+  if (MS.needs_reagree) h += `<div class="warn">The Safety Code has changed. Please read it and agree again.</div>`;
   return h + `<div class="row"><button class="${MS.needs_reagree ? "" : "ghost "}small" id="msopen">${MS.needs_reagree ? "Read and agree again" : "Update my details"}</button></div></div>`;
 }
 function membershipForm() {
   const r = MSDRAFT || (MSDRAFT = { ...(MS.record || {}), full_name: (MS.record || {}).full_name || "", agree: {} });
   const v = (k) => esc(r[k] || "");
   return `<div class="card" id="ukfa"><h2>UKFA membership form</h2>
-  <p class="muted">Your details go only to the UKFA committee. Name and address go on the register of members, which every company must keep.</p>
+  <p class="muted">Your details go only to the UKFA committee.</p>
   <label for="mf_full_name">Full name</label><input id="mf_full_name" autocomplete="name" maxlength="80" value="${v("full_name")}">
   <label for="mf_email">Email</label><input id="mf_email" type="email" autocomplete="email" maxlength="120" value="${v("email")}">
   <label for="mf_address">Home address</label><input id="mf_address" autocomplete="street-address" maxlength="200" placeholder="House number, street, town" value="${v("address")}">
@@ -541,7 +541,7 @@ function wire() {
   on("[data-ms]", (b) => {
     const act = b.dataset.act;
     if (act === "admit" && b.dataset.unpaid && !confirm("The fee isn't marked as paid. Admit anyway?")) return;
-    if (act === "left" && !confirm("Mark as left? Their email, emergency contact and safety note are deleted. Name, address and dates stay on the register, as the law requires.")) return;
+    if (act === "left" && !confirm("Mark as left? Their email, emergency contact and safety note are deleted. Name, address and dates stay on the club\'s list of members.")) return;
     busy(b, $("#aerr"), async () => { await adm("admin/membership", { id: +b.dataset.ms, action: act }); if (act === "admit") { MS = await api("membership").catch(() => MS); render(); } });
   });
   on("[data-mem]", (b) => busy(b, $("#aerr"), () => adm("admin/member", b.dataset.adm !== undefined ? { id: +b.dataset.mem, admin: +b.dataset.adm } : { id: +b.dataset.mem, status: b.dataset.st })));
