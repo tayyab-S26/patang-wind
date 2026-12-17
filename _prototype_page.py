@@ -250,6 +250,7 @@ var bday=null;D.sites.forEach(function(s){if(s.n===b.s)s.d.forEach(function(d){i
 var bxc=bday&&bday.xc?bday.xc.hours:0,bmet=bday&&bday.met?bday.met.hours:0;
 var hverd=(b.v==='go'?'Go on ':b.v==='wet'?'Wet on ':'Maybe ')+(FULLD[b.wd]||b.wd);
 var hwhy=b.v==='go'?'Both apps call a full day.':b.v==='wet'?'Both apps like the wind, but it rains.':'Only '+((bday&&which(bday)[0])==='Met'?'the Met Office calls':'XCWeather calls')+' a full day.';
+function ukZone(d){try{return new Date(dIso(d)+'T12:00:00Z').toLocaleTimeString('en-GB',{timeZone:'Europe/London',timeZoneName:'short'}).split(' ').pop().replace('GMT+0','GMT');}catch(e){return 'UK time';}}
 function wn(d){var w=(d&&d.win)||[8,20,9];return {a:w[0],b:w[1],n:w[1]-w[0]+1,need:w[2]||9};}
 var BW=wn(bday);
 function meter(lbl,h){return '<div class="hm"><span>'+lbl+'</span><span class="trk"><i style="width:'+Math.min(100,Math.round(h/BW.n*100))+'%"></i><u style="left:'+Math.round(BW.need/BW.n*100)+'%"></u></span><b>'+h+' h</b></div>';}
@@ -313,7 +314,7 @@ function winBlock(s,day){
       +'<td class="rn'+(rn>0?' wetc':'')+'">'+(rn>0?rn:'0')+' mm</td><td class="ic">'+wIcon(wc)+'</td></tr>';
   });
   var tog='<span class="srcsw"><button class="'+(SRC==='xc'?'on':'')+'" onclick="pwSrc(\'xc\')">XCWeather</button><button class="'+(SRC==='met'?'on':'')+'" onclick="pwSrc(\'met\')">Met Office</button></span>';
-  var tbl=!DET?'<div class="xcw"><div class="xcday">'+day.wd+' '+day.dd+tog+'</div></div><div class="muted" style="margin:8px 0">No '+(SRC==='met'?'Met Office':'XCWeather')+' hour-by-hour numbers for this day.</div>':'<div class="xcw"><div class="xcday">'+day.wd+' '+day.dd+' <small>BST</small>'+tog+'</div><table>'+rows+'</table></div><div class="xckey">Green bar on the time = a good hour (11–18 mph, gust up to 26, blowing offshore). Darker grey times are outside the game hours (8am to 15 min before sunset), shown but not counted in the verdict. Arrow shows where the wind is going.</div>';
+  var tbl=!DET?'<div class="xcw"><div class="xcday">'+day.wd+' '+day.dd+tog+'</div></div><div class="muted" style="margin:8px 0">No '+(SRC==='met'?'Met Office':'XCWeather')+' hour-by-hour numbers for this day.</div>':'<div class="xcw"><div class="xcday">'+day.wd+' '+day.dd+' <small>'+ukZone(day)+'</small>'+tog+'</div><table>'+rows+'</table></div><div class="xckey">Green bar on the time = a good hour (11–18 mph, gust up to 26, blowing offshore). Darker grey times are outside the game hours (8am to 15 min before sunset), shown but not counted in the verdict. Arrow shows where the wind is going.</div>';
   var pk=day.pk||{},sum;
   var rt=rainTxt(day),rsuf=rt?' · <b'+(day.v==='wet'?' style="color:#9a6b12"':'')+'>'+rt+'</b>':'';
   if(!DET){sum='';}
