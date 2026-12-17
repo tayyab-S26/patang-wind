@@ -148,7 +148,7 @@ def main():
                 if metmap.get(dt):
                     row["detm"] = metmap[dt]
             days.append(row)
-        out["sites"].append({"n": s["name"], "lat": round(s["lat"], 5), "lon": round(s["lon"], 5),
+        out["sites"].append({"n": s["name"], "rg": s.get("region", ""), "lat": round(s["lat"], 5), "lon": round(s["lon"], 5),
                              "face": round(face) if face is not None else None,
                              "fc": B.comp(face) if face is not None else "?",
                              "off_from": B.comp((face + 180) % 360) if face is not None else "?",

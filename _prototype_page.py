@@ -92,6 +92,7 @@ h1{font:700 24px/1 var(--disp);letter-spacing:-.02em;margin:0}
 .dh.td b{color:var(--rani)}
 .dhchev{width:10px;flex:none}
 .card{border-bottom:1px solid var(--line);background:var(--paper)}
+.rgh{padding:14px 14px 6px;font-size:13px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#4a5878;background:#f2f5fa;border-bottom:1px solid var(--line)}
 .card:last-child{border-bottom:0}
 .chead{display:flex;align-items:center;gap:10px;padding:9px 14px;cursor:pointer;position:relative}
 .chead:hover{background:#f8fafd}
@@ -285,6 +286,7 @@ D.sites.forEach(function(s,i){
   var firm=s.d.filter(function(d){return d.ld>=0&&d.ld<=MAXLD;}),cells="",pd={};
   siteNt(s.n).forEach(function(n){var x=ntDays(n);for(var k in x)pd[k]=1;});
   firm.forEach(function(d){var k=vcls(d.v);var xh=d.xc?d.xc.hours:0,mh=d.met?d.met.hours:0,W=wn(d),lab=d.v==='no'?'':cellTxt(d).replace('?','');cells+='<div class="dc v-'+k+(d.ld>7?' out':'')+(pd[dIso(d)]?' perm':'')+'" onclick="pwOpen(event,'+i+','+d.ld+')" title="'+d.wd+' '+d.dd+': XCWeather '+xh+' good hours, Met Office '+mh+(d.mc?', '+d.mc[0]+' of '+d.mc[1]+' models say full day':'')+'">'+'<span class="lab">'+lab+'</span><span class="bars"><i class="'+(xh>=W.need?'f':'')+'" style="height:'+Math.min(100,Math.round(xh/W.n*100))+'%"></i><i class="'+(mh>=W.need?'f':'')+'" style="height:'+Math.min(100,Math.round(mh/W.n*100))+'%"></i></span></div>';});
+  if(s.rg&&(i===0||D.sites[i-1].rg!==s.rg))html+='<div class="rgh">'+s.rg+'</div>';
   html+='<div class="card" id="card'+i+'"><div class="chead" onclick="pwTog('+i+')"><div><div class="cname">'+s.n+(siteNt(s.n).length?'<span class="nbadge">NOTAM</span>':'')+'</div><span class="csea">faces '+s.fc+'</span></div><div class="strip7">'+cells+'</div><span class="chev"></span></div><div class="panel" id="panel'+i+'"></div></div>';
 });
 html+='</div></div><div class="colR" id="side"></div></div>';
