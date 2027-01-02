@@ -108,6 +108,7 @@ const TICKS = [
   ["age", "I am 18 or over."],
   ["articles", 'I have read and agree to the UKFA <a href="/rules#safety" target="_blank">Safety Code</a>.'],
   ["guarantee", "I agree to become a member of UK Kite Flying Association."],
+  ["code", 'I will follow the UKFA <a href="/rules#code" target="_blank">Member Code</a>.'],
   ["risk", "I take part at my own risk and will follow the Safety Lead on the day."],
   ["line", "I will collect all my line and broken kites before I leave the beach."],
   ["data", "UKFA may keep my details to run the club. My contact and emergency details are deleted when I leave."],
@@ -190,7 +191,7 @@ function membershipCard() {
   if (st === "applied") h += `<p><span class="pill applied">Applied ${esc(ukDate(r.agreed_at))}</span></p><p>Thanks, your application is in. Next, pay the fee. ${feeText()}</p><p class="muted">The committee confirms your membership once the fee arrives.</p>`;
   if (st === "paid") h += `<p><span class="pill paid">Fee received</span></p><p>Thanks. The committee will confirm your membership soon.</p>`;
   if (st === "member") h += `<p><span class="pill member">Member no. ${esc(r.member_no)}</span> <span class="muted">since ${esc(ukDate(r.admitted_at))}</span></p>`;
-  if (MS.needs_reagree) h += `<div class="warn">The Safety Code has changed. Please read it and agree again.</div>`;
+  if (MS.needs_reagree) h += `<div class="warn">The Safety Code or Member Code has changed. Please read it and agree again.</div>`;
   return h + `<div class="row"><button class="${MS.needs_reagree ? "" : "ghost "}small" id="msopen">${MS.needs_reagree ? "Read and agree again" : "Update my details"}</button></div></div>`;
 }
 function membershipForm() {

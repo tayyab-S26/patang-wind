@@ -18,8 +18,8 @@ let ENV = {};
 // UK Kite Flying Association membership. Members agree on screen (ticks + typed name); no paper signature.
 // The version below is what each member agreed to; change it whenever the articles or Safety Code change.
 const ORG = "UK Kite Flying Association";
-const DOCS_VERSION = "UKFA Safety Code, 17 Dec 2026";
-const AGREE = ["age", "articles", "guarantee", "risk", "line", "data"];   // every one must be ticked
+const DOCS_VERSION = "UKFA Safety Code and Member Code, 2 Jan 2027";
+const AGREE = ["age", "articles", "guarantee", "code", "risk", "line", "data"];   // every one must be ticked
 
 const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS members (id INTEGER PRIMARY KEY, name TEXT, phone TEXT UNIQUE, area TEXT,
